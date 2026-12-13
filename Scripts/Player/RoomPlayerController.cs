@@ -300,6 +300,12 @@ namespace BullPen.Player
                     DeviceInteractRequested?.Invoke(HoveredDeviceId);
                     GetViewport().SetInputAsHandled();
                 }
+                else if (key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9 && !key.CtrlPressed && !key.AltPressed)
+                {
+                    int slot = (int)(key.Keycode - Key.Key1);
+                    if (TeleportToStationSlot(slot))
+                        GetViewport().SetInputAsHandled();
+                }
                 else if (key.Keycode == Key.T && !IsFlyMode && !string.IsNullOrEmpty(HoveredDeviceId))
                 {
                     var rec = _roomManager?.FindRecord(HoveredDeviceId);
@@ -339,6 +345,31 @@ namespace BullPen.Player
                     GetViewport().SetInputAsHandled();
                 }
             }
+        }
+
+        private bool TeleportToStationSlot(int slotIndex)
+        {
+            if (_roomManager?.Layout == null || slotIndex < 0) return false;
+            int found = 0;
+            foreach (var rec in _roomManager.Layout.Devices)
+            {
+                var entry = DeviceCatalog.GetOrDefault(rec.ModelKey);
+                if (entry.Category == DeviceCategory.Partition ||
+                    entry.Category == DeviceCategory.Lighting ||
+                    entry.Category == DeviceCategory.OfficeProp)
+                    continue;
+                if (found == slotIndex)
+                {
+                    var node = _roomManager.FindNode(rec.Id);
+                    if (node != null)
+                    {
+                        TeleportInFrontOf(node);
+                        return true;
+                    }
+                }
+                found++;
+            }
+            return false;
         }
 
         private void CycleQuickTeleport(int dir)

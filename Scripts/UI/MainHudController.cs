@@ -27,8 +27,9 @@ namespace BullPen.UI
         private bool _introManualStop;
         private string _introTrackName = "";
 
-        // Overhead PA intercom announcement scheduler
+        // Overhead PA intercom announcement scheduler & ambient room hum
         private AudioStreamPlayer _paAudioPlayer;
+        private AudioStreamPlayer _ambientAudioPlayer;
         private readonly System.Collections.Generic.List<string> _paNormalClips = new System.Collections.Generic.List<string>();
         private readonly System.Collections.Generic.List<string> _paGagClips = new System.Collections.Generic.List<string>();
         private readonly System.Random _paRng = new System.Random();
@@ -81,6 +82,7 @@ namespace BullPen.UI
                 if (_fpsLabel != null) _fpsLabel.Visible = s.ShowFpsCounter;
                 SyncIntroAudioVolume();
                 SyncPaAudioVolume();
+                SyncAmbientHumAudio();
             };
 
             UpdateHeaderSummary();
@@ -89,6 +91,7 @@ namespace BullPen.UI
 
             SetupRoomIntroAudio();
             SetupPaAnnouncements();
+            SetupAmbientRoomHum();
 
             // Start directly inside the 3D computer room; user can open Room Setup (M / Menu) anytime to modify.
         }
@@ -546,6 +549,35 @@ namespace BullPen.UI
             _paAudioPlayer.Play();
         }
 
+        private void SetupAmbientRoomHum()
+        {
+            _ambientAudioPlayer = new AudioStreamPlayer { Name = "AmbientRoomHumPlayer" };
+            AddChild(_ambientAudioPlayer);
+            if (!MainBootstrap.IsSelfTestMode)
+            {
+                _ambientAudioPlayer.Stream = MainframeAudioSynth.AmbientRoomHum;
+                SyncAmbientHumAudio();
+            }
+        }
+
+        private void SyncAmbientHumAudio()
+        {
+            if (MainBootstrap.IsSelfTestMode || _ambientAudioPlayer == null || !GodotObject.IsInstanceValid(_ambientAudioPlayer)) return;
+            float gain = RoomAudioMix.EffectiveAmbientGain;
+            if (gain <= 0.001f)
+            {
+                if (_ambientAudioPlayer.Playing) _ambientAudioPlayer.Stop();
+            }
+            else
+            {
+                if (_ambientAudioPlayer.Stream == null)
+                    _ambientAudioPlayer.Stream = MainframeAudioSynth.AmbientRoomHum;
+                _ambientAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.20f * gain);
+                if (!_ambientAudioPlayer.Playing)
+                    _ambientAudioPlayer.Play();
+            }
+        }
+
         public void RequestExit()
         {
             if (_exitConfirmDialog == null) return;
@@ -809,7 +841,7 @@ namespace BullPen.UI
 
         public void OpenDeviceModal(PlacedDeviceNode node)
         {
-            if (node == null || node.CatalogEntry.Category == DeviceCategory.Partition) return;
+            if (node == null || node.CatalogEntry.Category == DeviceCategory.Partition || node.CatalogEntry.Category == DeviceCategory.OfficeProp) return;
             if (node.Lighting != null)
             {
                 if (node.Lighting.IsDiscoBall)

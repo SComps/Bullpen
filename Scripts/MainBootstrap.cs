@@ -253,7 +253,15 @@ namespace BullPen
                 var paClips = MainframeAudioSynth.DiscoverPaAnnouncementClips();
                 if (paClips.Count < 10)
                     throw new Exception($"Expected >= 10 overhead PA announcement clips, found {paClips.Count}.");
-                GD.Print($"[SELF-TEST] Overhead PA clips verified: {paClips.Count} vintage announcements ready.");
+                if (MainframeAudioSynth.AmbientRoomHum.Data.Length < 10000)
+                    throw new Exception("AmbientRoomHum WAV stream failed to synthesize.");
+                foreach (var p in RoomLayoutData.RoomPresets)
+                {
+                    var pl = RoomLayoutData.CreatePresetLayout(p.Key);
+                    if (pl == null || pl.Devices.Count < 5)
+                        throw new Exception($"Room preset '{p.Key}' generated too few devices.");
+                }
+                GD.Print($"[SELF-TEST] Overhead PA clips ({paClips.Count}), Ambient Room Hum, Wall Clock, 5 Office Props, and {RoomLayoutData.RoomPresets.Length} Room Presets verified.");
 
                 GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 Callable.From(() => GetTree().Quit(0)).CallDeferred();

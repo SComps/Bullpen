@@ -14,10 +14,12 @@ namespace BullPen.Devices
         public static bool EnablePrinterSounds { get; private set; } = true;
         public static bool EnableKeyboardSounds { get; private set; } = true;
         public static bool EnablePaAnnouncements { get; private set; } = true;
+        public static bool EnableAmbientHum { get; private set; } = true;
         public static float MasterVolume { get; private set; } = 1.0f;
         public static float PrintersVolume { get; private set; } = 0.75f;
         public static float KeyboardVolume { get; private set; } = 0.70f;
         public static float PaVolume { get; private set; } = 0.75f;
+        public static float AmbientVolume { get; private set; } = 0.28f;
         public static float MaxPrinterSoundSeconds { get; private set; } = 30.0f;
 
         public static void ApplyFrom(GraphicsSettingsData d)
@@ -28,10 +30,12 @@ namespace BullPen.Devices
             EnablePrinterSounds = d.EnablePrinterSounds;
             EnableKeyboardSounds = d.EnableKeyboardSounds;
             EnablePaAnnouncements = d.EnablePaAnnouncements;
+            EnableAmbientHum = d.EnableAmbientHum;
             MasterVolume = Mathf.Clamp(d.AudioMasterVolume, 0f, 1f);
             PrintersVolume = Mathf.Clamp(d.AudioPrintersVolume, 0f, 1f);
             KeyboardVolume = Mathf.Clamp(d.AudioKeyboardVolume, 0f, 1f);
             PaVolume = Mathf.Clamp(d.AudioPaVolume, 0f, 1f);
+            AmbientVolume = Mathf.Clamp(d.AudioAmbientVolume, 0f, 1f);
             MaxPrinterSoundSeconds = Mathf.Clamp(d.MaxPrinterSoundSeconds, 5f, 120f);
         }
 
@@ -43,6 +47,9 @@ namespace BullPen.Devices
 
         public static float EffectivePaGain =>
             (Muted || !EnablePaAnnouncements) ? 0f : (MasterVolume * PaVolume);
+
+        public static float EffectiveAmbientGain =>
+            (Muted || !EnableAmbientHum) ? 0f : (MasterVolume * AmbientVolume);
 
         public static float EffectiveUiGain =>
             Muted ? 0f : MasterVolume;
@@ -65,6 +72,7 @@ namespace BullPen.Devices
         private static AudioStreamWav _modelMKeyClick;
         private static AudioStreamWav _cardFeed;
         private static AudioStreamWav _lightSwitchClick;
+        private static AudioStreamWav _ambientRoomHum;
 
         public static AudioStreamWav Printer1403Line => _printer1403Line ??= BuildPrinter1403Line();
         public static AudioStreamWav Printer3287Line => _printer3287Line ??= BuildPrinter3287Line();
@@ -73,6 +81,7 @@ namespace BullPen.Devices
         public static AudioStreamWav ModelMKeyClick => _modelMKeyClick ??= BuildModelMKeyClick();
         public static AudioStreamWav CardFeed => _cardFeed ??= BuildCardFeed();
         public static AudioStreamWav LightSwitchClick => _lightSwitchClick ??= BuildLightSwitchClick();
+        public static AudioStreamWav AmbientRoomHum => _ambientRoomHum ??= BuildAmbientRoomHum();
 
         public sealed class RoomAudioTrackInfo
         {
@@ -622,6 +631,44 @@ namespace BullPen.Devices
                 data[i] = Mathf.Clamp(click1 * 0.55f + clack2 * 0.65f, -1f, 1f);
             }
             return CreateMonoWav16(data);
+        }
+
+        private static AudioStreamWav BuildAmbientRoomHum()
+        {
+            // Seamless 4.0-second silky HVAC plenum airflow + warm 60Hz/120Hz fluorescent ballast & room hum
+            const int xfade = 4096;
+            int loopLen = SampleRate * 4;
+            int totalLen = loopLen + xfade;
+            var raw = new float[totalLen];
+            var rng = new Random(1974);
+            float lp1 = 0f, lp2 = 0f, lp3 = 0f;
+
+            for (int i = 0; i < totalLen; i++)
+            {
+                float t = (float)i / SampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp1 = lp1 * 0.92f + white * 0.08f;
+                lp2 = lp2 * 0.95f + lp1 * 0.05f;
+                lp3 = lp3 * 0.975f + lp2 * 0.025f;
+                float hum = Mathf.Sin(Mathf.Tau * 60f * t) * 0.10f
+                          + Mathf.Sin(Mathf.Tau * 120f * t) * 0.045f;
+                raw[i] = Mathf.Clamp((lp3 * 3.4f + lp2 * 0.45f + hum) * 0.45f, -0.95f, 0.95f);
+            }
+
+            // Equal-power crossfade splice for zero-click seamless looping
+            for (int i = 0; i < xfade; i++)
+            {
+                float u = (float)i / xfade;
+                raw[i] = raw[i] * Mathf.Sin(u * Mathf.Pi * 0.5f) + raw[loopLen + i] * Mathf.Cos(u * Mathf.Pi * 0.5f);
+            }
+
+            var finalData = new float[loopLen];
+            Array.Copy(raw, finalData, loopLen);
+            var wav = CreateMonoWav16(finalData);
+            wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+            wav.LoopBegin = 0;
+            wav.LoopEnd = loopLen;
+            return wav;
         }
     }
 }

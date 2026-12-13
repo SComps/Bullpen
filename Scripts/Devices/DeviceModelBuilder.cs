@@ -92,6 +92,21 @@ namespace BullPen.Devices
                 case DeviceModelType.DiscoBall:
                     BuildDiscoBall(visualRoot, p);
                     break;
+                case DeviceModelType.WaterCooler:
+                    BuildWaterCooler(visualRoot, p);
+                    break;
+                case DeviceModelType.FilingCabinet:
+                    BuildFilingCabinet(visualRoot, p);
+                    break;
+                case DeviceModelType.Whiteboard:
+                    BuildWhiteboard(visualRoot, p);
+                    break;
+                case DeviceModelType.PaperBoxes:
+                    BuildPaperBoxes(visualRoot, p);
+                    break;
+                case DeviceModelType.CoffeeStation:
+                    BuildCoffeeStation(visualRoot, p);
+                    break;
                 default:
                     BuildTerminal3279(visualRoot, p);
                     break;
@@ -2758,6 +2773,220 @@ namespace BullPen.Devices
                 Visible = false
             };
             pivot.AddChild(centerGlow);
+        }
+
+        // =====================================================================
+        // 16. CLASSIC OFFICE PROPS (Water Cooler, Filing Cabinet, Whiteboard,
+        //     Greenbar Paper Boxes, Office Coffee Station)
+        // =====================================================================
+        private static void BuildWaterCooler(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matBody = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.81f, 0.74f), null, 0.08f, 0.55f);
+            var matFrontInset = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.73f, 0.66f), null, 0.10f, 0.45f);
+            var matCupTube = DeviceMaterialPalette.MakeLit(new Color(0.92f, 0.92f, 0.90f), null, 0.05f, 0.65f);
+            var matRed = DeviceMaterialPalette.MakeLit(new Color(0.82f, 0.16f, 0.14f), null, 0.05f, 0.70f);
+            var matBlue = DeviceMaterialPalette.MakeLit(new Color(0.16f, 0.46f, 0.88f), null, 0.05f, 0.70f);
+            var matWaterJug = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.45f, 0.78f, 0.96f, 0.46f),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                Roughness = 0.08f,
+                Metallic = 0.06f
+            };
+            var matWaterFill = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.28f, 0.68f, 0.92f, 0.62f),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                Roughness = 0.12f,
+                Metallic = 0.02f
+            };
+
+            // Lower cabinet & rubber feet
+            CreateBox("CoolerBase", vis, new Vector3(0f, 0.03f, 0f), new Vector3(0.36f, 0.06f, 0.36f), p.Charcoal);
+            CreateBox("CoolerCabinet", vis, new Vector3(0f, 0.52f, 0f), new Vector3(0.34f, 0.92f, 0.34f), matBody);
+            // Front upper dispenser alcove
+            CreateBox("DispenserRecess", vis, new Vector3(0f, 0.78f, 0.155f), new Vector3(0.24f, 0.24f, 0.04f), matFrontInset);
+            CreateBox("DripTray", vis, new Vector3(0f, 0.66f, 0.18f), new Vector3(0.24f, 0.028f, 0.07f), p.Charcoal);
+            CreateBox("DripGrate", vis, new Vector3(0f, 0.676f, 0.18f), new Vector3(0.21f, 0.008f, 0.05f), p.Aluminum);
+            // Hot (red) & Cold (blue) spigots
+            CreateBox("HotSpigot", vis, new Vector3(-0.055f, 0.84f, 0.185f), new Vector3(0.028f, 0.042f, 0.045f), matRed);
+            CreateBox("ColdSpigot", vis, new Vector3(0.055f, 0.84f, 0.185f), new Vector3(0.028f, 0.042f, 0.045f), matBlue);
+            // Side paper cup dispenser tube
+            CreateCyl("CupTube", vis, new Vector3(0.20f, 0.72f, 0.02f), 0.034f, 0.38f, matCupTube);
+            CreateCyl("CupCap", vis, new Vector3(0.20f, 0.915f, 0.02f), 0.038f, 0.018f, p.Charcoal);
+            // Collar & 5-gallon translucent water bottle
+            CreateCyl("BottleCollar", vis, new Vector3(0f, 1.00f, 0f), 0.11f, 0.05f, p.Aluminum);
+            CreateCyl("BottleNeck", vis, new Vector3(0f, 1.045f, 0f), 0.055f, 0.06f, matWaterJug);
+            CreateCyl("WaterInside", vis, new Vector3(0f, 1.20f, 0f), 0.122f, 0.24f, matWaterFill);
+            CreateCyl("BottleBody", vis, new Vector3(0f, 1.26f, 0f), 0.132f, 0.38f, matWaterJug);
+            CreateCyl("BottleRim", vis, new Vector3(0f, 1.455f, 0f), 0.124f, 0.018f, matWaterJug);
+        }
+
+        private static void BuildFilingCabinet(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matSteel = DeviceMaterialPalette.MakeLit(new Color(0.52f, 0.54f, 0.50f), null, 0.28f, 0.42f);
+            var matDrawer = DeviceMaterialPalette.MakeLit(new Color(0.56f, 0.58f, 0.54f), null, 0.25f, 0.45f);
+            var matBrass = DeviceMaterialPalette.MakeLit(new Color(0.78f, 0.66f, 0.34f), null, 0.70f, 0.68f);
+            var matPaper = DeviceMaterialPalette.MakeLit(new Color(0.94f, 0.93f, 0.88f), null, 0.02f, 0.25f);
+
+            // Outer heavy steel body
+            CreateBox("CabinetBody", vis, new Vector3(0f, 0.67f, -0.01f), new Vector3(0.46f, 1.34f, 0.60f), matSteel);
+            CreateBox("CabinetKick", vis, new Vector3(0f, 0.025f, 0.005f), new Vector3(0.45f, 0.05f, 0.58f), p.Charcoal);
+
+            // 4 stacked vertical drawers with chrome pulls & brass index holders
+            for (int i = 0; i < 4; i++)
+            {
+                float cy = 0.20f + i * 0.31f;
+                CreateBox($"Drawer_{i}", vis, new Vector3(0f, cy, 0.295f), new Vector3(0.42f, 0.285f, 0.024f), matDrawer);
+                // Label frame + white index card
+                CreateBox($"LabelFrame_{i}", vis, new Vector3(0f, cy + 0.065f, 0.310f), new Vector3(0.11f, 0.052f, 0.008f), matBrass);
+                CreateBox($"LabelCard_{i}", vis, new Vector3(0f, cy + 0.065f, 0.314f), new Vector3(0.092f, 0.036f, 0.004f), matPaper);
+                // Chrome handle pull
+                CreateBox($"HandleL_{i}", vis, new Vector3(-0.055f, cy - 0.025f, 0.318f), new Vector3(0.014f, 0.018f, 0.024f), p.Aluminum);
+                CreateBox($"HandleR_{i}", vis, new Vector3(0.055f, cy - 0.025f, 0.318f), new Vector3(0.014f, 0.018f, 0.024f), p.Aluminum);
+                CreateBox($"HandleBar_{i}", vis, new Vector3(0f, cy - 0.025f, 0.328f), new Vector3(0.124f, 0.016f, 0.012f), p.Aluminum);
+            }
+            // Top-right cylinder lock
+            CreateCyl("TopLock", vis, new Vector3(0.175f, 1.295f, 0.305f), 0.012f, 0.016f, p.Aluminum, new Vector3(90f, 0f, 0f));
+        }
+
+        private static void BuildWhiteboard(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matBoard = DeviceMaterialPalette.MakeLit(new Color(0.94f, 0.95f, 0.96f), null, 0.04f, 0.82f);
+            var matBlueInk = DeviceMaterialPalette.MakeLit(new Color(0.14f, 0.36f, 0.82f), null, 0.0f, 0.40f);
+            var matRedInk = DeviceMaterialPalette.MakeLit(new Color(0.82f, 0.18f, 0.18f), null, 0.0f, 0.40f);
+            var matGreenInk = DeviceMaterialPalette.MakeLit(new Color(0.14f, 0.62f, 0.28f), null, 0.0f, 0.40f);
+
+            const float cy = 1.48f;
+            const float bw = 1.56f;
+            const float bh = 1.04f;
+            // Backing & aluminum perimeter frame (mounted at eye height, back flush at Z=-0.045)
+            CreateBox("BoardBack", vis, new Vector3(0f, cy, -0.022f), new Vector3(bw, bh, 0.030f), matBoard);
+            CreateBox("FrameTop", vis, new Vector3(0f, cy + bh * 0.5f, -0.016f), new Vector3(bw + 0.04f, 0.032f, 0.042f), p.Aluminum);
+            CreateBox("FrameBot", vis, new Vector3(0f, cy - bh * 0.5f, -0.016f), new Vector3(bw + 0.04f, 0.032f, 0.042f), p.Aluminum);
+            CreateBox("FrameL", vis, new Vector3(-bw * 0.5f, cy, -0.016f), new Vector3(0.032f, bh + 0.032f, 0.042f), p.Aluminum);
+            CreateBox("FrameR", vis, new Vector3(bw * 0.5f, cy, -0.016f), new Vector3(0.032f, bh + 0.032f, 0.042f), p.Aluminum);
+            // Marker tray + 3 markers + felt eraser
+            CreateBox("MarkerTray", vis, new Vector3(0f, cy - bh * 0.5f - 0.018f, 0.028f), new Vector3(0.86f, 0.016f, 0.068f), p.Aluminum);
+            CreateCyl("MarkerBlue", vis, new Vector3(-0.24f, cy - bh * 0.5f - 0.002f, 0.032f), 0.008f, 0.12f, matBlueInk, new Vector3(0f, 0f, 90f));
+            CreateCyl("MarkerRed", vis, new Vector3(-0.08f, cy - bh * 0.5f - 0.002f, 0.032f), 0.008f, 0.12f, matRedInk, new Vector3(0f, 0f, 90f));
+            CreateCyl("MarkerGreen", vis, new Vector3(0.08f, cy - bh * 0.5f - 0.002f, 0.032f), 0.008f, 0.12f, matGreenInk, new Vector3(0f, 0f, 90f));
+            CreateBox("Eraser", vis, new Vector3(0.28f, cy - bh * 0.5f + 0.006f, 0.032f), new Vector3(0.11f, 0.032f, 0.042f), p.Charcoal);
+
+            // Stylized dry-erase mainframe diagram strokes on board face
+            CreateBox("DiagramTitle", vis, new Vector3(-0.32f, cy + 0.34f, -0.005f), new Vector3(0.62f, 0.016f, 0.002f), matBlueInk);
+            CreateBox("DiagramBox1", vis, new Vector3(-0.36f, cy + 0.08f, -0.005f), new Vector3(0.32f, 0.18f, 0.002f), matBlueInk);
+            CreateBox("DiagramBox1In", vis, new Vector3(-0.36f, cy + 0.08f, -0.004f), new Vector3(0.29f, 0.15f, 0.002f), matBoard);
+            CreateBox("DiagramArrow", vis, new Vector3(-0.05f, cy + 0.08f, -0.005f), new Vector3(0.26f, 0.014f, 0.002f), matRedInk);
+            CreateBox("DiagramBox2", vis, new Vector3(0.28f, cy + 0.08f, -0.005f), new Vector3(0.34f, 0.18f, 0.002f), matGreenInk);
+            CreateBox("DiagramBox2In", vis, new Vector3(0.28f, cy + 0.08f, -0.004f), new Vector3(0.31f, 0.15f, 0.002f), matBoard);
+            CreateBox("DiagramNotes1", vis, new Vector3(-0.18f, cy - 0.18f, -0.005f), new Vector3(0.84f, 0.012f, 0.002f), p.Charcoal);
+            CreateBox("DiagramNotes2", vis, new Vector3(-0.26f, cy - 0.28f, -0.005f), new Vector3(0.68f, 0.012f, 0.002f), matRedInk);
+        }
+
+        private static void BuildPaperBoxes(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matCardboard = DeviceMaterialPalette.MakeLit(new Color(0.70f, 0.56f, 0.39f), null, 0.02f, 0.18f);
+            var matCardboardDark = DeviceMaterialPalette.MakeLit(new Color(0.58f, 0.45f, 0.30f), null, 0.02f, 0.16f);
+            var matLabel = DeviceMaterialPalette.MakeLit(new Color(0.92f, 0.94f, 0.96f), null, 0.02f, 0.30f);
+            var matStripe = DeviceMaterialPalette.MakeLit(new Color(0.16f, 0.42f, 0.72f), null, 0.05f, 0.35f);
+            var matGreenbar = DeviceMaterialPalette.MakeLit(new Color(0.86f, 0.94f, 0.86f), null, 0.02f, 0.25f);
+
+            void AddCarton(string name, Vector3 pos, float yawDeg, bool openTop)
+            {
+                var box = new Node3D { Name = name, Position = pos, RotationDegrees = new Vector3(0f, yawDeg, 0f) };
+                vis.AddChild(box);
+                CreateBox("Body", box, Vector3.Zero, new Vector3(0.40f, 0.28f, 0.30f), matCardboard);
+                CreateBox("Tape", box, new Vector3(0f, 0.141f, 0f), new Vector3(0.402f, 0.004f, 0.05f), matCardboardDark);
+                CreateBox("Label", box, new Vector3(0f, 0.02f, 0.152f), new Vector3(0.20f, 0.11f, 0.004f), matLabel);
+                CreateBox("LabelBar", box, new Vector3(0f, 0.055f, 0.155f), new Vector3(0.18f, 0.025f, 0.003f), matStripe);
+                if (openTop)
+                {
+                    CreateBox("PaperStack", box, new Vector3(0f, 0.155f, 0f), new Vector3(0.36f, 0.045f, 0.26f), matGreenbar);
+                    CreateBox("FlapL", box, new Vector3(-0.21f, 0.17f, 0f), new Vector3(0.014f, 0.11f, 0.29f), matCardboardDark, new Vector3(0f, 0f, 22f));
+                    CreateBox("FlapR", box, new Vector3(0.21f, 0.17f, 0f), new Vector3(0.014f, 0.11f, 0.29f), matCardboardDark, new Vector3(0f, 0f, -22f));
+                }
+            }
+
+            // Bottom row (4 boxes), middle stack (2 boxes), top open supply box
+            AddCarton("Box_BL", new Vector3(-0.22f, 0.14f, -0.15f), 2f, false);
+            AddCarton("Box_BR", new Vector3(0.22f, 0.14f, -0.15f), -3f, false);
+            AddCarton("Box_FL", new Vector3(-0.22f, 0.14f, 0.17f), -1f, false);
+            AddCarton("Box_FR", new Vector3(0.22f, 0.14f, 0.17f), 4f, false);
+            AddCarton("Box_ML", new Vector3(-0.21f, 0.42f, -0.02f), 3f, false);
+            AddCarton("Box_MR", new Vector3(0.22f, 0.42f, 0.01f), -2f, false);
+            AddCarton("Box_Top", new Vector3(-0.18f, 0.70f, 0.0f), -5f, openTop: true);
+        }
+
+        private static void BuildCoffeeStation(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matWood = DeviceMaterialPalette.MakeLit(new Color(0.46f, 0.30f, 0.19f), null, 0.06f, 0.45f);
+            var matCounter = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.82f, 0.78f), null, 0.05f, 0.65f);
+            var matSteel = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.78f, 0.80f), null, 0.72f, 0.68f);
+            var matCoffee = DeviceMaterialPalette.MakeLit(new Color(0.10f, 0.05f, 0.02f), null, 0.05f, 0.85f);
+            var matGlass = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.82f, 0.88f, 0.90f, 0.35f),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                Roughness = 0.08f,
+                Metallic = 0.10f
+            };
+            var matMugWhite = DeviceMaterialPalette.MakeLit(new Color(0.94f, 0.93f, 0.90f), null, 0.04f, 0.75f);
+            var matMugBlue = DeviceMaterialPalette.MakeLit(new Color(0.18f, 0.42f, 0.76f), null, 0.04f, 0.75f);
+            var matRedCan = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.18f, 0.16f), null, 0.12f, 0.55f);
+
+            // Breakroom credenza cabinet & countertop
+            CreateBox("CredenzaBase", vis, new Vector3(0f, 0.41f, 0f), new Vector3(1.20f, 0.82f, 0.56f), matWood);
+            CreateBox("CredenzaKick", vis, new Vector3(0f, 0.03f, 0.01f), new Vector3(1.16f, 0.06f, 0.52f), p.Charcoal);
+            CreateBox("CredenzaDoorL", vis, new Vector3(-0.29f, 0.44f, 0.285f), new Vector3(0.55f, 0.68f, 0.016f), matWood);
+            CreateBox("CredenzaDoorR", vis, new Vector3(0.29f, 0.44f, 0.285f), new Vector3(0.55f, 0.68f, 0.016f), matWood);
+            CreateBox("DoorPullL", vis, new Vector3(-0.05f, 0.56f, 0.302f), new Vector3(0.016f, 0.09f, 0.018f), p.Aluminum);
+            CreateBox("DoorPullR", vis, new Vector3(0.05f, 0.56f, 0.302f), new Vector3(0.016f, 0.09f, 0.018f), p.Aluminum);
+            CreateBox("CounterTop", vis, new Vector3(0f, 0.84f, 0.01f), new Vector3(1.26f, 0.042f, 0.62f), matCounter);
+
+            // Commercial Bunn-style dual-burner coffee brewer on left
+            CreateBox("BrewerBase", vis, new Vector3(-0.34f, 0.89f, -0.02f), new Vector3(0.36f, 0.055f, 0.34f), p.Charcoal);
+            CreateBox("BrewerBack", vis, new Vector3(-0.34f, 1.07f, -0.14f), new Vector3(0.22f, 0.34f, 0.12f), matSteel);
+            CreateBox("BrewerHead", vis, new Vector3(-0.34f, 1.22f, -0.01f), new Vector3(0.22f, 0.085f, 0.28f), p.Charcoal);
+            CreateCyl("FilterBasket", vis, new Vector3(-0.34f, 1.145f, 0.05f), 0.068f, 0.065f, p.Charcoal);
+            // Glass carafe with brewed coffee
+            CreateCyl("CoffeeLiquid", vis, new Vector3(-0.34f, 0.965f, 0.05f), 0.068f, 0.09f, matCoffee);
+            CreateCyl("CarafeGlass", vis, new Vector3(-0.34f, 0.995f, 0.05f), 0.074f, 0.155f, matGlass);
+            CreateCyl("CarafeLid", vis, new Vector3(-0.34f, 1.078f, 0.05f), 0.058f, 0.018f, p.Charcoal);
+            // Power indicator LED
+            CreateBox("BrewerSwitchLed", vis, new Vector3(-0.26f, 0.90f, 0.152f), new Vector3(0.022f, 0.014f, 0.006f), DeviceMaterialPalette.MakeEmissive(new Color(0.95f, 0.45f, 0.12f), new Color(1.0f, 0.52f, 0.15f), 1.8f));
+
+            // Coffee tin, sugar/creamer canisters, & ceramic mugs on right
+            CreateCyl("CoffeeCan", vis, new Vector3(0.06f, 0.945f, -0.10f), 0.065f, 0.17f, matRedCan);
+            CreateCyl("CoffeeCanLid", vis, new Vector3(0.06f, 1.032f, -0.10f), 0.068f, 0.012f, p.Charcoal);
+            CreateCyl("SugarCan", vis, new Vector3(0.22f, 0.925f, -0.12f), 0.045f, 0.13f, matMugWhite);
+            CreateCyl("CreamerCan", vis, new Vector3(0.34f, 0.925f, -0.12f), 0.045f, 0.13f, matMugBlue);
+            CreateCyl("Mug1", vis, new Vector3(0.18f, 0.908f, 0.12f), 0.038f, 0.092f, matMugWhite);
+            CreateCyl("Mug2", vis, new Vector3(0.30f, 0.908f, 0.14f), 0.038f, 0.092f, matMugBlue);
+            CreateCyl("Mug3", vis, new Vector3(0.42f, 0.908f, 0.10f), 0.038f, 0.092f, matMugWhite);
+            CreateBox("NapkinStack", vis, new Vector3(0.46f, 0.89f, -0.08f), new Vector3(0.12f, 0.055f, 0.12f), matMugWhite);
+        }
+
+        private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)
+        {
+            var mi = CreateBox(name, parent, pos, size, mat);
+            mi.RotationDegrees = rotDeg;
+            return mi;
+        }
+
+        private static MeshInstance3D CreateCyl(string name, Node3D parent, Vector3 pos, float radius, float height, Material mat, Vector3? rotDeg = null)
+        {
+            var mi = new MeshInstance3D
+            {
+                Name = name,
+                Mesh = new CylinderMesh { TopRadius = radius, BottomRadius = radius, Height = height, RadialSegments = 18 },
+                MaterialOverride = mat,
+                Position = pos
+            };
+            if (rotDeg.HasValue)
+                mi.RotationDegrees = rotDeg.Value;
+            parent.AddChild(mi);
+            return mi;
         }
     }
 }

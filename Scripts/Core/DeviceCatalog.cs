@@ -11,7 +11,8 @@ namespace BullPen.Core
         Printer,
         CardEquipment,
         Partition,
-        Lighting
+        Lighting,
+        OfficeProp
     }
 
     public enum DeviceModelType
@@ -40,7 +41,12 @@ namespace BullPen.Core
         CubicleCorner2Wall,
         CubicleCornerLarge,
         WallSconce,
-        DiscoBall
+        DiscoBall,
+        WaterCooler,
+        FilingCabinet,
+        Whiteboard,
+        PaperBoxes,
+        CoffeeStation
     }
 
     /// <summary>
@@ -89,7 +95,10 @@ namespace BullPen.Core
         /// while floor equipment keeps a 0.16m baseboard/cable clearance.
         /// </summary>
         public float WallMarginMeters =>
-            (Category == DeviceCategory.Partition || ModelType == DeviceModelType.WallSconce) ? 0.0f : 0.16f;
+            (Category == DeviceCategory.Partition ||
+             ModelType == DeviceModelType.WallSconce ||
+             ModelType == DeviceModelType.Whiteboard ||
+             ModelType == DeviceModelType.FilingCabinet) ? 0.0f : 0.16f;
 
         public void GetWorldObbs(float cx, float cz, float yawDeg, List<Obb2D> dest, float customWidthMeters = 0f)
         {
@@ -522,6 +531,81 @@ namespace BullPen.Core
                 MapColor = new Color(0.86f, 0.34f, 0.92f, 0.95f),
                 DefaultCuuPrefix = "DS",
                 Description = "Ceiling-mounted spinning mirror disco ball with multicolor sweeping light beams (controlled from the wall switch beside the entry door)."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.WaterCooler,
+                Key = "WaterCooler",
+                DisplayName = "Office Water Cooler",
+                ShortLabel = "WATER",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 0.44f,
+                DepthMeters = 0.44f,
+                HeightMeters = 1.48f,
+                TeleportStandOffMeters = 1.25f,
+                MapColor = new Color(0.28f, 0.72f, 0.94f, 0.95f),
+                DefaultCuuPrefix = "WC",
+                Description = "Classic 1980s floor-standing office water cooler with 5-gallon jug, hot/cold spigots, drip tray, and paper cup dispenser."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.FilingCabinet,
+                Key = "FilingCabinet",
+                DisplayName = "4-Drawer Filing Cabinet",
+                ShortLabel = "FILES",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 0.48f,
+                DepthMeters = 0.64f,
+                HeightMeters = 1.34f,
+                TeleportStandOffMeters = 1.25f,
+                MapColor = new Color(0.56f, 0.58f, 0.52f, 0.95f),
+                DefaultCuuPrefix = "FC",
+                Description = "Heavy steel 4-drawer vertical filing cabinet with chrome pulls and brass index card holders (attaches flush to walls)."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.Whiteboard,
+                Key = "Whiteboard",
+                DisplayName = "Dry-Erase Whiteboard",
+                ShortLabel = "BOARD",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 1.60f,
+                DepthMeters = 0.10f,
+                HeightMeters = 2.05f,
+                TeleportStandOffMeters = 1.50f,
+                MapColor = new Color(0.90f, 0.92f, 0.95f, 0.95f),
+                DefaultCuuPrefix = "WB",
+                Description = "Wall-mounted aluminum-framed dry-erase whiteboard with marker tray, colored markers, and JCL architecture notes (attaches flush to walls)."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.PaperBoxes,
+                Key = "PaperBoxes",
+                DisplayName = "Greenbar Paper Boxes",
+                ShortLabel = "PAPER",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 0.88f,
+                DepthMeters = 0.66f,
+                HeightMeters = 0.92f,
+                TeleportStandOffMeters = 1.30f,
+                MapColor = new Color(0.72f, 0.58f, 0.40f, 0.95f),
+                DefaultCuuPrefix = "BX",
+                Description = "Stacked cartons of 14-7/8\" IBM continuous-form greenbar fanfold printer paper with an open top supply box."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.CoffeeStation,
+                Key = "CoffeeStation",
+                DisplayName = "Office Coffee Station",
+                ShortLabel = "COFFEE",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 1.26f,
+                DepthMeters = 0.62f,
+                HeightMeters = 1.30f,
+                TeleportStandOffMeters = 1.35f,
+                MapColor = new Color(0.54f, 0.36f, 0.24f, 0.95f),
+                DefaultCuuPrefix = "CF",
+                Description = "Break-area credenza with dual-burner drip coffee brewer, glass carafe, ceramic mugs, and creamer/sugar canisters."
             }
         };
 

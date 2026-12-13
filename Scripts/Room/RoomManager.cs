@@ -790,6 +790,16 @@ namespace BullPen.Room
             LayoutChanged?.Invoke();
         }
 
+        public void ApplyRoomPreset(string presetKey, bool saveAsActive = true)
+        {
+            var preset = RoomLayoutData.CreatePresetLayout(
+                presetKey,
+                defaultHost: Layout?.DefaultHost ?? "127.0.0.1",
+                defaultTn3270Port: Layout?.DefaultTn3270Port ?? 3270,
+                defaultLinePrinterPort: Layout?.DefaultLinePrinterPort ?? 1403);
+            LoadLayout(preset, saveAsActive: saveAsActive);
+        }
+
         public void ResetToStarterLayout()
         {
             GenerateNewLogicalRoom(
@@ -929,7 +939,9 @@ namespace BullPen.Room
 
         private string GenerateNextLabel(DeviceCatalogEntry entry)
         {
-            if (entry.Category == DeviceCategory.Partition || entry.Category == DeviceCategory.Lighting)
+            if (entry.Category == DeviceCategory.Partition ||
+                entry.Category == DeviceCategory.Lighting ||
+                entry.Category == DeviceCategory.OfficeProp)
                 return entry.ShortLabel;
 
             if (entry.ModelType == DeviceModelType.TerminalVt100 ||

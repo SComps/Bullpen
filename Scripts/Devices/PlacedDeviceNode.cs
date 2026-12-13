@@ -43,13 +43,14 @@ namespace BullPen.Devices
 
         public string ConnectionStatusText =>
             CatalogEntry?.Category == DeviceCategory.Partition ? "Partition"
+            : (CatalogEntry?.Category == DeviceCategory.OfficeProp ? "Office Prop"
             : (Lighting != null ? Lighting.StatusText
             : (Terminal != null ? Terminal.StatusText
             : (VtTerminal != null ? VtTerminal.StatusText
             : (Hardcopy != null ? Hardcopy.StatusText
             : (Printer != null ? Printer.StatusText
             : (CardReader != null ? CardReader.StatusText
-            : (Keypunch != null ? Keypunch.StatusText : "Ready")))))));
+            : (Keypunch != null ? Keypunch.StatusText : "Ready"))))))));
 
         public void Initialize(PlacedDeviceRecord record, DeviceMaterialPalette palette)
         {
@@ -93,16 +94,18 @@ namespace BullPen.Devices
                 UpdateColliderBox();
                 EnsureSelectionIndicators(palette);
                 BindRuntimeVisuals();
-                // Disable per-frame _Process on static partitions and non-animated wall sconces
+                // Disable per-frame _Process on static partitions, office props, and non-animated wall sconces
                 bool needsTick = CatalogEntry.Category != DeviceCategory.Partition &&
+                                 CatalogEntry.Category != DeviceCategory.OfficeProp &&
                                  CatalogEntry.ModelType != DeviceModelType.WallSconce;
                 SetProcess(needsTick);
             }
 
-            // Note: 3505 Card Reader, 029 Keypunch, and Partitions never auto-connect
+            // Note: 3505 Card Reader, 029 Keypunch, Partitions, Lighting, and Office Props never auto-connect
             if (!_autoConnectTriggered && Data.AutoConnect && !MainBootstrap.IsSelfTestMode &&
                 CatalogEntry.Category != DeviceCategory.Partition &&
                 CatalogEntry.Category != DeviceCategory.Lighting &&
+                CatalogEntry.Category != DeviceCategory.OfficeProp &&
                 CardReader == null && Keypunch == null)
             {
                 _autoConnectTriggered = true;
@@ -123,7 +126,7 @@ namespace BullPen.Devices
                 if (keep != "lighting") { Lighting?.Dispose(); Lighting = null; }
             }
 
-            if (CatalogEntry.Category == DeviceCategory.Partition)
+            if (CatalogEntry.Category == DeviceCategory.Partition || CatalogEntry.Category == DeviceCategory.OfficeProp)
             {
                 ClearAllExcept("none");
             }

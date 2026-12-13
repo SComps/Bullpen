@@ -48,6 +48,12 @@ namespace BullPen.Room
         private StandardMaterial3D _matHallCarpet;
         private StandardMaterial3D _matLed;
 
+        // Live 3D analog wall clock hands (updated once per second to local system time)
+        private Node3D _clockHourHand;
+        private Node3D _clockMinHand;
+        private Node3D _clockSecHand;
+        private int _lastClockSecond = -1;
+
         public void Initialize(DeviceMaterialPalette palette)
         {
             BuildMaterials(palette);
@@ -308,12 +314,15 @@ namespace BullPen.Room
             AddStaticMeshBox("Baseboard_West", _archRoot, new Vector3(-hw + 0.015f, 0.07f, 0f), new Vector3(0.03f, 0.14f, d), _matCharcoal, false);
 
             // Overhead PA Intercom Speaker mounted high on the North wall
-            var paRoot = new Node3D { Name = "OverheadPaSpeaker", Position = new Vector3(0f, h - 0.52f, -hd + 0.035f) };
+            var paRoot = new Node3D { Name = "OverheadPaSpeaker", Position = new Vector3(-1.4f, h - 0.52f, -hd + 0.035f) };
             _archRoot.AddChild(paRoot);
             AddStaticMeshBox("PaCabinet", paRoot, Vector3.Zero, new Vector3(0.32f, 0.24f, 0.07f), _matAluminum, false);
             AddStaticMeshBox("PaGrille", paRoot, new Vector3(0f, 0f, 0.038f), new Vector3(0.26f, 0.18f, 0.01f), _matCharcoal, false);
             for (int sl = -3; sl <= 3; sl++)
                 AddStaticMeshBox($"PaSlat_{sl + 3}", paRoot, new Vector3(0f, sl * 0.022f, 0.044f), new Vector3(0.24f, 0.006f, 0.006f), _matAluminum, false);
+
+            // Working 3D Analog Wall Clock mounted high on the North wall (real local time)
+            BuildWallClock(new Vector3(1.4f, h - 0.52f, -hd + 0.03f));
 
             // 4. South Observation Glass Wall (+Z) + Security Exit Door + Outer Corridor
             BuildSouthObservationWall(w, d, h, hw, hd);
@@ -623,6 +632,101 @@ namespace BullPen.Room
                 sb.AddChild(cs);
                 parent.AddChild(sb);
             }
+        }
+
+        private void BuildWallClock(Vector3 pos)
+        {
+            var clockRoot = new Node3D { Name = "WallClock", Position = pos };
+            _archRoot.AddChild(clockRoot);
+
+            var matFace = DeviceMaterialPalette.MakeLit(new Color(0.95f, 0.94f, 0.90f), null, 0.02f, 0.40f);
+            var matHand = DeviceMaterialPalette.MakeLit(new Color(0.08f, 0.09f, 0.11f), null, 0.10f, 0.45f);
+            var matSec = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.14f, 0.12f), null, 0.08f, 0.55f);
+
+            // Outer cylindrical bezel + white clock dial facing +Z into the room
+            var rim = new MeshInstance3D
+            {
+                Name = "ClockRim",
+                Mesh = new CylinderMesh { TopRadius = 0.22f, BottomRadius = 0.22f, Height = 0.055f, RadialSegments = 28 },
+                MaterialOverride = _matCharcoal,
+                RotationDegrees = new Vector3(90f, 0f, 0f)
+            };
+            clockRoot.AddChild(rim);
+
+            var face = new MeshInstance3D
+            {
+                Name = "ClockFace",
+                Mesh = new CylinderMesh { TopRadius = 0.195f, BottomRadius = 0.195f, Height = 0.01f, RadialSegments = 28 },
+                MaterialOverride = matFace,
+                Position = new Vector3(0f, 0f, 0.026f),
+                RotationDegrees = new Vector3(90f, 0f, 0f)
+            };
+            clockRoot.AddChild(face);
+
+            // 12 hour tick marks
+            for (int hIdx = 0; hIdx < 12; hIdx++)
+            {
+                float ang = hIdx * Mathf.Tau / 12f;
+                bool major = (hIdx % 3) == 0;
+                float r = 0.165f;
+                var tick = new MeshInstance3D
+                {
+                    Name = $"ClockTick_{hIdx}",
+                    Mesh = new BoxMesh { Size = new Vector3(major ? 0.012f : 0.007f, major ? 0.032f : 0.020f, 0.004f) },
+                    MaterialOverride = matHand,
+                    Position = new Vector3(Mathf.Sin(ang) * r, Mathf.Cos(ang) * r, 0.033f),
+                    RotationDegrees = new Vector3(0f, 0f, -hIdx * 30f)
+                };
+                clockRoot.AddChild(tick);
+            }
+
+            // Hour, Minute, and Red Second hand pivots (clockwise = -Z rotation when facing +Z)
+            _clockHourHand = new Node3D { Name = "HourHand", Position = new Vector3(0f, 0f, 0.036f) };
+            clockRoot.AddChild(_clockHourHand);
+            AddStaticMeshBox("HourBar", _clockHourHand, new Vector3(0f, 0.052f, 0f), new Vector3(0.014f, 0.105f, 0.004f), matHand, false);
+
+            _clockMinHand = new Node3D { Name = "MinHand", Position = new Vector3(0f, 0f, 0.040f) };
+            clockRoot.AddChild(_clockMinHand);
+            AddStaticMeshBox("MinBar", _clockMinHand, new Vector3(0f, 0.072f, 0f), new Vector3(0.010f, 0.145f, 0.004f), matHand, false);
+
+            _clockSecHand = new Node3D { Name = "SecHand", Position = new Vector3(0f, 0f, 0.044f) };
+            clockRoot.AddChild(_clockSecHand);
+            AddStaticMeshBox("SecBar", _clockSecHand, new Vector3(0f, 0.068f, 0f), new Vector3(0.005f, 0.160f, 0.003f), matSec, false);
+
+            // Center pin cap
+            var pin = new MeshInstance3D
+            {
+                Name = "ClockCenterPin",
+                Mesh = new CylinderMesh { TopRadius = 0.012f, BottomRadius = 0.012f, Height = 0.016f, RadialSegments = 12 },
+                MaterialOverride = _matAluminum,
+                Position = new Vector3(0f, 0f, 0.042f),
+                RotationDegrees = new Vector3(90f, 0f, 0f)
+            };
+            clockRoot.AddChild(pin);
+
+            _lastClockSecond = -1;
+            UpdateWallClockHands();
+        }
+
+        private void UpdateWallClockHands()
+        {
+            if (_clockHourHand == null || !GodotObject.IsInstanceValid(_clockHourHand)) return;
+            var now = System.DateTime.Now;
+            if (now.Second == _lastClockSecond) return;
+            _lastClockSecond = now.Second;
+
+            float secDeg = now.Second * 6f;
+            float minDeg = (now.Minute + now.Second / 60f) * 6f;
+            float hrDeg = ((now.Hour % 12) + now.Minute / 60f) * 30f;
+
+            _clockSecHand.RotationDegrees = new Vector3(0f, 0f, -secDeg);
+            _clockMinHand.RotationDegrees = new Vector3(0f, 0f, -minDeg);
+            _clockHourHand.RotationDegrees = new Vector3(0f, 0f, -hrDeg);
+        }
+
+        public override void _Process(double delta)
+        {
+            UpdateWallClockHands();
         }
 
         private void AddStaticBoxCollider(string name, Vector3 pos, Vector3 size)

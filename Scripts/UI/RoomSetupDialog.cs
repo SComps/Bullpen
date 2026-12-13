@@ -587,6 +587,7 @@ namespace BullPen.UI
                     DeviceCategory.Printer => "Place Printers (Line & Cluster Printers)",
                     DeviceCategory.CardEquipment => "Place Card Equipment (Keypunch & Reader)",
                     DeviceCategory.Lighting => "Place Lighting (Wall Sconces & Disco Ball)",
+                    DeviceCategory.OfficeProp => "Place Office Props (Water Cooler, Coffee, Files, Board)",
                     _ => "Place Cubicle Partitions"
                 };
                 var card = CreateCard(parent, title);
@@ -818,6 +819,30 @@ namespace BullPen.UI
             };
             resetRow.AddChild(_resetConfirmBtn);
 
+            // One-click curated Room Presets (Mainframe BullPen, Cubicle Farm, Print & Card Center, Compact Ops)
+            var presetRow = new HBoxContainer();
+            presetRow.AddThemeConstantOverride("separation", 6);
+            card.AddChild(presetRow);
+
+            var presetOpt = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            foreach (var p in RoomLayoutData.RoomPresets)
+                presetOpt.AddItem(p.Label);
+            presetRow.AddChild(presetOpt);
+
+            var applyPresetBtn = new Button { Text = "Load Preset", TooltipText = "Replace current room layout with the selected curated floor-plan preset" };
+            applyPresetBtn.AddThemeStyleboxOverride("normal", UiThemeFactory.MakeAccentButton(new Color(0.16f, 0.42f, 0.62f), new Color(0.38f, 0.78f, 0.98f)));
+            applyPresetBtn.Pressed += () =>
+            {
+                int idx = Mathf.Clamp(presetOpt.Selected, 0, RoomLayoutData.RoomPresets.Length - 1);
+                var chosen = RoomLayoutData.RoomPresets[idx];
+                _roomManager.DisconnectAllDevices();
+                _roomManager.ApplyRoomPreset(chosen.Key);
+                _player?.ResetToDefaultSpawn();
+                _canvas.SetSelectedId("");
+                _statusLabel.Text = $"Loaded preset layout: {chosen.Label}.";
+            };
+            presetRow.AddChild(applyPresetBtn);
+
             RefreshSavedLayoutsList();
         }
 
@@ -954,7 +979,8 @@ namespace BullPen.UI
                 var entry = DeviceCatalog.GetOrDefault(rec.ModelKey);
                 if (entry.ModelType == DeviceModelType.Keypunch029 ||
                     entry.Category == DeviceCategory.Partition ||
-                    entry.Category == DeviceCategory.Lighting)
+                    entry.Category == DeviceCategory.Lighting ||
+                    entry.Category == DeviceCategory.OfficeProp)
                     continue;
                 var node = _roomManager.FindNode(rec.Id);
 
@@ -1276,7 +1302,9 @@ namespace BullPen.UI
                 _selLuEdit.Text = rec.LuName ?? "";
 
             _selExtraOpt.Clear();
-            bool isPartition = entry.Category == DeviceCategory.Partition || entry.Category == DeviceCategory.Lighting;
+            bool isPartition = entry.Category == DeviceCategory.Partition ||
+                               entry.Category == DeviceCategory.Lighting ||
+                               entry.Category == DeviceCategory.OfficeProp;
             bool isKeypunch = entry.ModelType == DeviceModelType.Keypunch029;
             bool isCardReader = entry.ModelType == DeviceModelType.CardReader3505;
             bool isVt = entry.ModelType == DeviceModelType.TerminalVt100 || entry.ModelType == DeviceModelType.TerminalVt220;

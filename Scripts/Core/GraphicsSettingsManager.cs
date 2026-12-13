@@ -39,10 +39,12 @@ namespace BullPen.Core
         public bool EnablePrinterSounds { get; set; } = true;
         public bool EnableKeyboardSounds { get; set; } = true;
         public bool EnablePaAnnouncements { get; set; } = true;
+        public bool EnableAmbientHum { get; set; } = true;
         public float AudioMasterVolume { get; set; } = 1.0f;
         public float AudioPrintersVolume { get; set; } = 0.75f;
         public float AudioKeyboardVolume { get; set; } = 0.70f;
         public float AudioPaVolume { get; set; } = 0.75f;
+        public float AudioAmbientVolume { get; set; } = 0.28f;
         public float MaxPrinterSoundSeconds { get; set; } = 30.0f;
 
         public void ApplyPreset(string presetName)
@@ -310,6 +312,7 @@ namespace BullPen.Core
             s.AudioPrintersVolume = Mathf.Clamp(s.AudioPrintersVolume, 0f, 1f);
             s.AudioKeyboardVolume = Mathf.Clamp(s.AudioKeyboardVolume, 0f, 1f);
             s.AudioPaVolume = Mathf.Clamp(s.AudioPaVolume, 0f, 1f);
+            s.AudioAmbientVolume = Mathf.Clamp(s.AudioAmbientVolume, 0f, 1f);
             s.MaxPrinterSoundSeconds = Mathf.Clamp(s.MaxPrinterSoundSeconds, 5f, 120f);
         }
     }

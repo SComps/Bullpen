@@ -315,11 +315,156 @@ namespace BullPen.Core
                 var entry = DeviceCatalog.GetOrDefault(dev.ModelKey);
                 float x = dev.PosX;
                 float z = dev.PosZ;
-                Obb2D.ClampInsideRoom(ref x, ref z, entry.WidthMeters, entry.DepthMeters, dev.YawDegrees, hw, hd);
+                Obb2D.ClampInsideRoom(ref x, ref z, entry.WidthMeters, entry.DepthMeters, dev.YawDegrees, hw, hd, entry.WallMarginMeters);
                 dev.PosX = x;
                 dev.PosZ = z;
             }
             return layout;
+        }
+
+        public static readonly (string Key, string Label)[] RoomPresets =
+        {
+            ("MainframeBullpen", "Mainframe BullPen (Default)"),
+            ("CubicleFarm", "Open Cubicle Farm (20m × 16m)"),
+            ("PrintAndCardCenter", "Print & Card Ops Center (18m × 14m)"),
+            ("CompactOps", "Compact Ops Bullpen (12m × 10m)")
+        };
+
+        /// <summary>
+        /// Generates a curated, non-overlapping floor-plan room preset complete with office props,
+        /// cubicle layouts, and properly oriented mainframe equipment.
+        /// </summary>
+        public static RoomLayoutData CreatePresetLayout(
+            string presetKey,
+            string defaultHost = "127.0.0.1",
+            int defaultTn3270Port = 3270,
+            int defaultLinePrinterPort = 1403)
+        {
+            string host = string.IsNullOrWhiteSpace(defaultHost) ? "127.0.0.1" : defaultHost.Trim();
+            int tnPort = defaultTn3270Port > 0 ? defaultTn3270Port : 3270;
+            int lpPort = defaultLinePrinterPort > 0 ? defaultLinePrinterPort : 1403;
+
+            RoomLayoutData MakeBase(string name, float w, float d, float h) => new RoomLayoutData
+            {
+                RoomName = name,
+                WidthMeters = w,
+                DepthMeters = d,
+                CeilingHeightMeters = h,
+                GridSnapMeters = 0.5f,
+                RotationStepDegrees = 15.0f,
+                SnapToGridLines = true,
+                DefaultHost = host,
+                DefaultTn3270Port = tnPort,
+                DefaultLinePrinterPort = lpPort,
+                Devices = new List<PlacedDeviceRecord>()
+            };
+
+            void Add(RoomLayoutData l, string id, string modelKey, string label, float x, float z, float yaw, string lu = "")
+            {
+                var rec = new PlacedDeviceRecord
+                {
+                    Id = id,
+                    ModelKey = modelKey,
+                    Label = label,
+                    PosX = x,
+                    PosZ = z,
+                    YawDegrees = yaw,
+                    LuName = lu
+                };
+                ApplyConnectionDefaults(rec, l);
+                if (!string.IsNullOrEmpty(lu)) rec.LuName = lu;
+                var entry = DeviceCatalog.GetOrDefault(rec.ModelKey);
+                float cx = rec.PosX, cz = rec.PosZ;
+                Obb2D.ClampInsideRoom(ref cx, ref cz, entry.WidthMeters, entry.DepthMeters, rec.YawDegrees, l.WidthMeters * 0.5f, l.DepthMeters * 0.5f, entry.WallMarginMeters);
+                rec.PosX = cx; rec.PosZ = cz;
+                l.Devices.Add(rec);
+            }
+
+            switch ((presetKey ?? "").Trim())
+            {
+                case "CubicleFarm":
+                {
+                    var l = MakeBase("Open Cubicle Farm", 20.0f, 16.0f, 3.4f);
+                    // 4 Workstation Cubicle Bays (2x2 on West & Center-West) with terminals inside
+                    Add(l, "cub_nw", "CubicleBay", "BAY-1", -6.5f, -3.5f, 90f);
+                    Add(l, "t_nw", "3278", "IBM 3278", -6.7f, -3.5f, 90f);
+
+                    Add(l, "cub_sw", "CubicleBay", "BAY-2", -6.5f, 1.5f, 90f);
+                    Add(l, "t_sw", "3279", "IBM 3279", -6.7f, 1.5f, 90f);
+
+                    Add(l, "cub_nc", "CubicleBay", "BAY-3", -1.5f, -3.5f, 270f);
+                    Add(l, "t_nc", "3472", "IBM 3472", -1.3f, -3.5f, 270f);
+
+                    Add(l, "cub_sc", "CubicleBay", "BAY-4", -1.5f, 1.5f, 270f);
+                    Add(l, "t_sc", "VT220", "DEC VT220", -1.3f, 1.5f, 270f);
+
+                    // East Print & Ops Corner
+                    Add(l, "p_1403", "1403", "000E", 6.0f, -5.5f, 180f);
+                    Add(l, "p_3287", "3287", "00C7", 8.0f, -1.0f, 270f, "0C7");
+                    Add(l, "p_boxes", "PaperBoxes", "PAPER", 8.5f, -5.5f, 270f);
+
+                    // Break & Office Props along North/East walls
+                    Add(l, "prop_coffee", "CoffeeStation", "COFFEE", 6.0f, 5.8f, 0f);
+                    Add(l, "prop_water", "WaterCooler", "WATER", 8.4f, 5.8f, 0f);
+                    Add(l, "prop_files1", "FilingCabinet", "FILES", 9.68f, 2.0f, 270f);
+                    Add(l, "prop_files2", "FilingCabinet", "FILES", 9.68f, 2.6f, 270f);
+                    Add(l, "prop_board", "Whiteboard", "BOARD", -4.0f, -7.95f, 180f);
+                    Add(l, "sconce_w", "WallSconce", "SCONCE", -9.88f, -1.0f, 90f);
+                    Add(l, "sconce_e", "WallSconce", "SCONCE", 9.88f, -1.0f, 270f);
+                    return l;
+                }
+                case "PrintAndCardCenter":
+                {
+                    var l = MakeBase("Print & Card Ops Center", 18.0f, 14.0f, 3.4f);
+                    // North high-speed line printer & card reader row
+                    Add(l, "p_1403", "1403", "000E", -4.5f, -4.8f, 180f);
+                    Add(l, "r_3505", "3505", "000C", 0.0f, -4.8f, 180f);
+                    Add(l, "p_3211", "3211", "000F", 4.5f, -4.8f, 180f);
+                    Add(l, "bx_nw", "PaperBoxes", "PAPER", -7.5f, -5.5f, 90f);
+                    Add(l, "bx_ne", "PaperBoxes", "PAPER", 7.5f, -5.5f, 270f);
+
+                    // West keypunch & operator stations
+                    Add(l, "kp_1", "029", "IBM 029-1", -6.5f, -1.5f, 90f);
+                    Add(l, "kp_2", "029", "IBM 029-2", -6.5f, 1.5f, 90f);
+                    Add(l, "t_ops", "3279", "OPS-3279", -6.5f, 4.5f, 90f);
+
+                    // East cluster printers & hardcopy log
+                    Add(l, "p_3287", "3287", "00C7", 6.5f, -1.5f, 270f, "0C7");
+                    Add(l, "p_propr", "Proprinter", "00C8", 6.5f, 1.0f, 270f, "0C8");
+                    Add(l, "t_la120", "DECwriter3", "LA120", 6.5f, 3.5f, 270f);
+
+                    // Office props
+                    Add(l, "prop_board", "Whiteboard", "BOARD", 0.0f, -6.95f, 180f);
+                    Add(l, "prop_water", "WaterCooler", "WATER", 8.2f, 5.5f, 270f);
+                    Add(l, "prop_files", "FilingCabinet", "FILES", -8.68f, -3.5f, 90f);
+                    return l;
+                }
+                case "CompactOps":
+                {
+                    var l = MakeBase("Compact Ops Bullpen", 12.0f, 10.0f, 3.2f);
+                    Add(l, "p_1403", "1403", "000E", -2.5f, -3.2f, 180f);
+                    Add(l, "p_3287", "3287", "00C7", 2.5f, -3.2f, 180f, "0C7");
+                    Add(l, "t_3278", "3278", "IBM 3278", -4.2f, 0.0f, 90f);
+                    Add(l, "t_3279", "3279", "IBM 3279", -4.2f, 2.2f, 90f);
+                    Add(l, "t_vt100", "VT100", "DEC VT100", 4.2f, 0.5f, 270f);
+                    Add(l, "prop_water", "WaterCooler", "WATER", 5.2f, 3.6f, 270f);
+                    Add(l, "prop_files", "FilingCabinet", "FILES", 5.68f, -1.5f, 270f);
+                    Add(l, "prop_board", "Whiteboard", "BOARD", 0.0f, -4.95f, 180f);
+                    Add(l, "sconce_w", "WallSconce", "SCONCE", -5.88f, -1.5f, 90f);
+                    Add(l, "sconce_e", "WallSconce", "SCONCE", 5.88f, 2.0f, 270f);
+                    return l;
+                }
+                default:
+                {
+                    var l = CreateLogicalLayout("BullPen Mainframe Room", 18.0f, 14.0f, 3.4f, host, tnPort, lpPort);
+                    Add(l, "prop_board", "Whiteboard", "BOARD", -5.0f, -6.95f, 180f);
+                    Add(l, "prop_water", "WaterCooler", "WATER", 8.2f, -5.5f, 270f);
+                    Add(l, "prop_coffee", "CoffeeStation", "COFFEE", -7.5f, 5.4f, 90f);
+                    Add(l, "prop_files", "FilingCabinet", "FILES", 8.68f, -3.2f, 270f);
+                    Add(l, "prop_boxes", "PaperBoxes", "PAPER", 7.4f, -5.8f, 180f);
+                    return l;
+                }
+            }
         }
 
         public RoomLayoutData DeepClone()

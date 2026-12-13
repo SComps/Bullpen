@@ -230,7 +230,7 @@ namespace BullPen.UI
                 targetZ = Mathf.Round(targetZ / snap) * snap;
 
                 bool wallAttached = false;
-                if (entry.Category == DeviceCategory.Partition || entry.ModelType == DeviceModelType.WallSconce)
+                if (entry.WallMarginMeters <= 0.001f)
                 {
                     wallAttached = Obb2D.SnapFlushToRoomWalls(
                         ref targetX, ref targetZ, effW, entry.DepthMeters, rec.YawDegrees, hw, hd,
@@ -419,7 +419,7 @@ namespace BullPen.UI
                     float snap = mb.ShiftPressed ? 0.05f : _roomManager.Layout.GridSnapMeters;
                     float px = Mathf.Round(worldXZ.X / snap) * snap;
                     float pz = Mathf.Round(worldXZ.Y / snap) * snap;
-                    if (entry.Category == DeviceCategory.Partition || entry.ModelType == DeviceModelType.WallSconce)
+                    if (entry.WallMarginMeters <= 0.001f)
                         Obb2D.SnapFlushToRoomWalls(ref px, ref pz, entry.WidthMeters, entry.DepthMeters, _ghostYaw, hw, hd, snapThreshold: mb.ShiftPressed ? 0.12f : 0.28f);
                     else
                         Obb2D.ClampInsideRoom(ref px, ref pz, entry.WidthMeters, entry.DepthMeters, _ghostYaw, hw, hd, entry.WallMarginMeters);
@@ -814,7 +814,7 @@ namespace BullPen.UI
             float snap = Input.IsKeyPressed(Key.Shift) ? 0.05f : _roomManager.Layout.GridSnapMeters;
             float px = Mathf.Round(worldXZ.X / snap) * snap;
             float pz = Mathf.Round(worldXZ.Y / snap) * snap;
-            if (entry.Category == DeviceCategory.Partition || entry.ModelType == DeviceModelType.WallSconce)
+            if (entry.WallMarginMeters <= 0.001f)
                 Obb2D.SnapFlushToRoomWalls(ref px, ref pz, entry.WidthMeters, entry.DepthMeters, _ghostYaw, hw, hd, snapThreshold: Input.IsKeyPressed(Key.Shift) ? 0.12f : 0.28f);
             else
                 Obb2D.ClampInsideRoom(ref px, ref pz, entry.WidthMeters, entry.DepthMeters, _ghostYaw, hw, hd, entry.WallMarginMeters);
