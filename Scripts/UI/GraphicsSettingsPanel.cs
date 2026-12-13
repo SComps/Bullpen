@@ -48,6 +48,7 @@ namespace BullPen.UI
         private Label _fovVal;
         private CheckBox _fpsCounterCheck;
         private CheckBox _audioMutedCheck;
+        private CheckBox _autoStartAudioCheck;
         private CheckBox _printerSoundsCheck;
         private CheckBox _keyboardSoundsCheck;
         private HSlider _masterVolSlider;
@@ -309,6 +310,14 @@ namespace BullPen.UI
             _audioMutedCheck.Toggled += on => { if (!_syncing) { _draft.AudioMuted = on; ApplyDraftLive(true); } };
             toggleRow.AddChild(_audioMutedCheck);
 
+            _autoStartAudioCheck = new CheckBox
+            {
+                Text = "Auto start audio",
+                TooltipText = "Automatically play the room intro MP3 from the Audio folder once when entering the room (toggle anytime with F8)"
+            };
+            _autoStartAudioCheck.Toggled += on => { if (!_syncing) { _draft.AutoStartAudio = on; ApplyDraftLive(true); } };
+            toggleRow.AddChild(_autoStartAudioCheck);
+
             _printerSoundsCheck = new CheckBox
             {
                 Text = "Printer Sounds (1403 / 3211 / 3287 / Proprinter)",
@@ -506,6 +515,7 @@ namespace BullPen.UI
             _ssrCheck.ButtonPressed = _draft.SsrEnabled;
 
             _audioMutedCheck.ButtonPressed = _draft.AudioMuted;
+            _autoStartAudioCheck.ButtonPressed = _draft.AutoStartAudio;
             _printerSoundsCheck.ButtonPressed = _draft.EnablePrinterSounds;
             _keyboardSoundsCheck.ButtonPressed = _draft.EnableKeyboardSounds;
             _masterVolSlider.Value = _draft.AudioMasterVolume;

@@ -35,6 +35,7 @@ namespace BullPen.Core
 
         // Hardware Audio & Sound Effects (printers & beam-spring / Model M keyboards)
         public bool AudioMuted { get; set; } = false;
+        public bool AutoStartAudio { get; set; } = true;
         public bool EnablePrinterSounds { get; set; } = true;
         public bool EnableKeyboardSounds { get; set; } = true;
         public float AudioMasterVolume { get; set; } = 1.0f;

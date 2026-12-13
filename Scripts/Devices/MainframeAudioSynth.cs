@@ -10,6 +10,7 @@ namespace BullPen.Devices
     public static class RoomAudioMix
     {
         public static bool Muted { get; private set; } = false;
+        public static bool AutoStartAudio { get; private set; } = true;
         public static bool EnablePrinterSounds { get; private set; } = true;
         public static bool EnableKeyboardSounds { get; private set; } = true;
         public static float MasterVolume { get; private set; } = 1.0f;
@@ -21,6 +22,7 @@ namespace BullPen.Devices
         {
             if (d == null) return;
             Muted = d.AudioMuted;
+            AutoStartAudio = d.AutoStartAudio;
             EnablePrinterSounds = d.EnablePrinterSounds;
             EnableKeyboardSounds = d.EnableKeyboardSounds;
             MasterVolume = Mathf.Clamp(d.AudioMasterVolume, 0f, 1f);
@@ -64,6 +66,70 @@ namespace BullPen.Devices
         public static AudioStreamWav ModelMKeyClick => _modelMKeyClick ??= BuildModelMKeyClick();
         public static AudioStreamWav CardFeed => _cardFeed ??= BuildCardFeed();
         public static AudioStreamWav LightSwitchClick => _lightSwitchClick ??= BuildLightSwitchClick();
+
+        /// <summary>
+        /// Discovers and loads the first MP3 file in the Audio folder (checking external Audio/
+        /// beside the executable first, then res://Audio/ inside the project/PCK) configured to play once (Loop = false).
+        /// </summary>
+        public static AudioStreamMP3 LoadRoomIntroMp3(out string trackName)
+        {
+            trackName = "";
+            try
+            {
+                // 1. Check external Audio/ folder next to executable (portable user override)
+                string extDir = System.IO.Path.Combine(ProfileManager.BaseExecutableDirectory, "Audio");
+                if (System.IO.Directory.Exists(extDir))
+                {
+                    foreach (string full in System.IO.Directory.GetFiles(extDir, "*.mp3"))
+                    {
+                        byte[] bytes = System.IO.File.ReadAllBytes(full);
+                        if (bytes.Length > 128)
+                        {
+                            trackName = System.IO.Path.GetFileNameWithoutExtension(full);
+                            return new AudioStreamMP3 { Data = bytes, Loop = false };
+                        }
+                    }
+                }
+
+                // 2. Check res://Audio/ inside project or exported .pck
+                using var dir = DirAccess.Open("res://Audio");
+                if (dir != null)
+                {
+                    dir.ListDirBegin();
+                    string file = dir.GetNext();
+                    while (!string.IsNullOrEmpty(file))
+                    {
+                        if (!dir.CurrentIsDir() && file.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string resPath = "res://Audio/" + file;
+                            trackName = System.IO.Path.GetFileNameWithoutExtension(file);
+                            if (ResourceLoader.Exists(resPath))
+                            {
+                                var loaded = ResourceLoader.Load<AudioStreamMP3>(resPath);
+                                if (loaded != null)
+                                {
+                                    loaded.Loop = false;
+                                    return loaded;
+                                }
+                            }
+                            if (FileAccess.FileExists(resPath))
+                            {
+                                byte[] bytes = FileAccess.GetFileAsBytes(resPath);
+                                if (bytes.Length > 128)
+                                    return new AudioStreamMP3 { Data = bytes, Loop = false };
+                            }
+                        }
+                        file = dir.GetNext();
+                    }
+                    dir.ListDirEnd();
+                }
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[MainframeAudioSynth] Failed to load room intro audio: {ex.Message}");
+            }
+            return null;
+        }
 
         // Pooled 2D one-shot voice ring for crisp overlapping keystrokes & UI clicks
         private const int KeyVoicePoolSize = 4;

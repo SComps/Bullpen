@@ -15,8 +15,12 @@ namespace BullPen.UI
 
         private Control _rootUi;
         private Label _roomInfoLabel;
+        private Button _audioToggleBtn;
         private Button _cameraBtn;
         private Label _fpsLabel;
+        private AudioStreamPlayer _introAudioPlayer;
+        private AudioStreamMP3 _introAudioStream;
+        private string _introTrackName = "";
         private Control _crosshair;
         private PanelContainer _hoverBanner;
         private Label _hoverBannerLabel;
@@ -62,11 +66,14 @@ namespace BullPen.UI
             _gfxMgr.SettingsApplied += s =>
             {
                 if (_fpsLabel != null) _fpsLabel.Visible = s.ShowFpsCounter;
+                SyncIntroAudioVolume();
             };
 
             UpdateHeaderSummary();
             UpdateCameraButton(_player.IsFlyMode);
             _fpsLabel.Visible = _gfxMgr.Current.ShowFpsCounter;
+
+            SetupRoomIntroAudio();
 
             // Start directly inside the 3D computer room; user can open Room Setup (M / Menu) anytime to modify.
         }
@@ -134,6 +141,11 @@ namespace BullPen.UI
             UiThemeFactory.ApplyCompactHudButtonStyle(gfxBtn);
             gfxBtn.Pressed += () => ToggleSetupTab(2);
             barRow.AddChild(gfxBtn);
+
+            _audioToggleBtn = new Button { Text = "Play Audio (F8)", CustomMinimumSize = new Vector2(96, 18) };
+            UiThemeFactory.ApplyCompactHudButtonStyle(_audioToggleBtn);
+            _audioToggleBtn.Pressed += ToggleRoomAudio;
+            barRow.AddChild(_audioToggleBtn);
 
             _cameraBtn = new Button { Text = "Camera: Walk (Tab)", CustomMinimumSize = new Vector2(106, 18) };
             UiThemeFactory.ApplyCompactHudButtonStyle(_cameraBtn);
@@ -274,6 +286,94 @@ namespace BullPen.UI
             btnRow.AddChild(quitBtn);
         }
 
+        private void SetupRoomIntroAudio()
+        {
+            _introAudioPlayer = new AudioStreamPlayer { Name = "RoomIntroAudioPlayer" };
+            _introAudioPlayer.Finished += UpdateAudioButton;
+            AddChild(_introAudioPlayer);
+
+            _introAudioStream = MainframeAudioSynth.LoadRoomIntroMp3(out _introTrackName);
+            if (_introAudioStream != null)
+            {
+                _introAudioPlayer.Stream = _introAudioStream;
+                SyncIntroAudioVolume();
+                if (!MainBootstrap.IsSelfTestMode && _gfxMgr.Current.AutoStartAudio && !_gfxMgr.Current.AudioMuted)
+                {
+                    Callable.From(() =>
+                    {
+                        if (!GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+                        if (_gfxMgr.Current.AutoStartAudio && !_gfxMgr.Current.AudioMuted && !_introAudioPlayer.Playing)
+                        {
+                            SyncIntroAudioVolume();
+                            _introAudioPlayer.Play();
+                            UpdateAudioButton();
+                        }
+                    }).CallDeferred();
+                }
+            }
+            UpdateAudioButton();
+        }
+
+        private void SyncIntroAudioVolume()
+        {
+            if (_introAudioPlayer == null || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+            float gain = RoomAudioMix.EffectiveUiGain;
+            if (gain <= 0.001f)
+            {
+                if (_introAudioPlayer.Playing)
+                    _introAudioPlayer.Stop();
+                _introAudioPlayer.VolumeDb = -80f;
+            }
+            else
+            {
+                _introAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.55f * gain);
+            }
+            UpdateAudioButton();
+        }
+
+        public void ToggleRoomAudio()
+        {
+            if (_introAudioPlayer == null || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+            if (_introAudioPlayer.Playing)
+            {
+                _introAudioPlayer.Stop();
+                UpdateAudioButton();
+                return;
+            }
+
+            if (_introAudioStream == null)
+            {
+                _introAudioStream = MainframeAudioSynth.LoadRoomIntroMp3(out _introTrackName);
+                if (_introAudioStream != null)
+                    _introAudioPlayer.Stream = _introAudioStream;
+            }
+
+            if (_introAudioStream == null)
+            {
+                UpdateAudioButton();
+                return;
+            }
+
+            _introAudioStream.Loop = false;
+            float gain = RoomAudioMix.EffectiveUiGain;
+            if (gain <= 0.001f) return;
+            _introAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.55f * gain);
+            _introAudioPlayer.Play();
+            UpdateAudioButton();
+        }
+
+        private void UpdateAudioButton()
+        {
+            if (_audioToggleBtn == null || !GodotObject.IsInstanceValid(_audioToggleBtn)) return;
+            bool hasTrack = _introAudioStream != null;
+            bool playing = _introAudioPlayer != null && GodotObject.IsInstanceValid(_introAudioPlayer) && _introAudioPlayer.Playing;
+            _audioToggleBtn.Disabled = !hasTrack;
+            _audioToggleBtn.Text = playing ? "Stop Audio (F8)" : "Play Audio (F8)";
+            _audioToggleBtn.TooltipText = hasTrack
+                ? (playing ? $"Playing: {_introTrackName} — Click or press F8 to stop" : $"Play {_introTrackName} once (F8)")
+                : "No MP3 found in Audio folder";
+        }
+
         public void RequestExit()
         {
             if (_exitConfirmDialog == null) return;
@@ -388,6 +488,11 @@ namespace BullPen.UI
                 else if (key.Keycode == Key.M && !typing)
                 {
                     ToggleSetupTab(0);
+                    GetViewport().SetInputAsHandled();
+                }
+                else if (key.Keycode == Key.F8)
+                {
+                    ToggleRoomAudio();
                     GetViewport().SetInputAsHandled();
                 }
                 else if (key.Keycode == Key.F9)

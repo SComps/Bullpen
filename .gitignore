@@ -19,3 +19,5 @@ obj/
 *.doc
 *.docx
 *.bak.*
+Audio/*.mp3
+Audio/*.mp3.import
