@@ -2587,8 +2587,8 @@ namespace BullPen.Devices
                 new Color(1.0f, 0.82f, 0.48f),
                 1.05f);
 
-            // Mounted at wall-sconce height (y = 2.02m), backplate flush near -Z edge so it mounts neatly on walls
-            var sconce = new Node3D { Name = "WallSconceRoot", Position = new Vector3(0f, 2.02f, 0f) };
+            // Mounted at upper wall-sconce height (y = 2.38m) so it clears whiteboards (top ~2.02m) and stays below min 2.8m ceiling
+            var sconce = new Node3D { Name = "WallSconceRoot", Position = new Vector3(0f, 2.38f, 0f) };
             vis.AddChild(sconce);
 
             // Wall backplate + brass bezel

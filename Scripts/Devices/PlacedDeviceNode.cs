@@ -267,7 +267,7 @@ namespace BullPen.Devices
                 ColliderBody.AddChild(new CollisionShape3D
                 {
                     Name = "SconceHitBox",
-                    Position = new Vector3(0f, 2.02f, 0f),
+                    Position = new Vector3(0f, 2.38f, 0f),
                     Shape = new BoxShape3D { Size = new Vector3(0.24f, 0.34f, 0.24f) }
                 });
                 return;

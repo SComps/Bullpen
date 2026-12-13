@@ -514,7 +514,7 @@ namespace BullPen.Core
                 Category = DeviceCategory.Lighting,
                 WidthMeters = 0.28f,
                 DepthMeters = 0.24f,
-                HeightMeters = 2.35f,
+                HeightMeters = 2.60f,
                 TeleportStandOffMeters = 1.3f,
                 MapColor = new Color(0.95f, 0.76f, 0.30f, 0.95f),
                 DefaultCuuPrefix = "LT",

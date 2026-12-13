@@ -612,7 +612,8 @@ namespace BullPen.Player
                     if (rec != null)
                     {
                         var entry = DeviceCatalog.GetOrDefault(rec.ModelKey);
-                        if (entry.Category == DeviceCategory.Partition)
+                        if (entry.Category == DeviceCategory.Partition ||
+                            (entry.Category == DeviceCategory.OfficeProp && entry.ModelType != DeviceModelType.Bookshelf))
                         {
                             HoveredDeviceId = ""; HoveredWallSwitchId = ""; HoveredDeviceSummary = ""; _lastHoverKey = "";
                             return;
@@ -624,6 +625,15 @@ namespace BullPen.Player
                         string hKey = $"dev:{rec.Id}:{conn}:{GamepadHelper.IsConnected}";
                         if (hKey == _lastHoverKey) return;
                         _lastHoverKey = hKey;
+
+                        if (entry.ModelType == DeviceModelType.Bookshelf)
+                        {
+                            string openAct = GamepadHelper.IsConnected
+                                ? $"Press E / {GamepadHelper.InteractLabel(GamepadHelper.GetFamily())} or Click to browse Documents"
+                                : "Press E or Click to browse Documents";
+                            HoveredDeviceSummary = $"{entry.DisplayName}  •  {openAct}";
+                            return;
+                        }
 
                         if (entry.Category == DeviceCategory.Lighting)
                         {
