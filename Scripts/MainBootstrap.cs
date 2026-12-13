@@ -256,7 +256,7 @@ namespace BullPen
                 GD.Print($"[SELF-TEST] Overhead PA clips verified: {paClips.Count} vintage announcements ready.");
 
                 GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
-                GetTree().Quit(0);
+                Callable.From(() => GetTree().Quit(0)).CallDeferred();
                 }
                 finally
                 {
