@@ -88,12 +88,25 @@ if (-not (Test-Path $pckFile)) { throw "Expected pack file not found: $pckFile" 
 $dataDirs = Get-ChildItem -Path $BuildDir -Directory -Filter "data_*"
 if ($dataDirs.Count -eq 0) { throw "Expected Godot .NET data_* directory not found in $BuildDir (ensure BullPen.sln exists)." }
 
+# Bundle application icon for .desktop shortcut
+$iconSrc = Join-Path $ProjectRoot "Assets\Textures\bullpen_icon.png"
+if (Test-Path $iconSrc) {
+    Copy-Item -Path $iconSrc -Destination (Join-Path $BuildDir "bullpen_icon.png") -Force
+}
+
 # Create LF-only Linux launcher and desktop install scripts
 $runSh = @'
 #!/usr/bin/env bash
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 chmod +x "$SCRIPT_DIR/BullPen.x86_64" 2>/dev/null || true
+cd "$SCRIPT_DIR"
 exec "$SCRIPT_DIR/BullPen.x86_64" "$@"
 '@
 Write-LfFile -Path (Join-Path $BuildDir "run-bullpen.sh") -Text $runSh
@@ -101,29 +114,60 @@ Write-LfFile -Path (Join-Path $BuildDir "run-bullpen.sh") -Text $runSh
 $installSh = @'
 #!/usr/bin/env bash
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
 INSTALL_DIR="${HOME}/.local/share/bullpen-computer-room"
 BIN_DIR="${HOME}/.local/bin"
 APP_DIR="${HOME}/.local/share/applications"
+DESKTOP_DIR="${HOME}/Desktop"
+DESKTOP_FILE="$APP_DIR/bullpen-computer-room.desktop"
 
 mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APP_DIR"
 cp -a "$SCRIPT_DIR"/. "$INSTALL_DIR"/
-chmod +x "$INSTALL_DIR/BullPen.x86_64" "$INSTALL_DIR/run-bullpen.sh" "$INSTALL_DIR/uninstall.sh"
+chmod +x "$INSTALL_DIR/BullPen.x86_64" "$INSTALL_DIR/run-bullpen.sh" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh"
 
 ln -sf "$INSTALL_DIR/run-bullpen.sh" "$BIN_DIR/bullpen"
 
-cat > "$APP_DIR/bullpen-computer-room.desktop" <<EOF
+cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
+Version=1.0
 Type=Application
 Name=BullPen Computer Room
 Comment=User-definable IBM Mainframe Computer Room Designer
-Exec=$INSTALL_DIR/run-bullpen.sh
+Exec="$INSTALL_DIR/run-bullpen.sh"
+Path=$INSTALL_DIR
+Icon=$INSTALL_DIR/bullpen_icon.png
 Terminal=false
 Categories=Utility;Graphics;
+StartupWMClass=BullPen
 EOF
+chmod +x "$DESKTOP_FILE"
 
-echo "Installed BullPen Computer Room to $INSTALL_DIR"
-echo "Run 'bullpen' from terminal or launch from your application menu."
+if [ -d "$DESKTOP_DIR" ]; then
+    DESKTOP_SHORTCUT="$DESKTOP_DIR/BullPen Computer Room.desktop"
+    cp -f "$DESKTOP_FILE" "$DESKTOP_SHORTCUT"
+    chmod +x "$DESKTOP_SHORTCUT"
+    if command -v gio >/dev/null 2>&1; then
+        gio set "$DESKTOP_SHORTCUT" metadata::trusted true 2>/dev/null || true
+    fi
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APP_DIR" 2>/dev/null || true
+fi
+
+echo "Installed BullPen Computer Room to: $INSTALL_DIR"
+echo "  - Terminal command: $BIN_DIR/bullpen"
+echo "  - App menu entry:   $DESKTOP_FILE"
+if [ -d "$DESKTOP_DIR" ]; then
+    echo "  - Desktop shortcut: $DESKTOP_DIR/BullPen Computer Room.desktop"
+fi
 '@
 Write-LfFile -Path (Join-Path $BuildDir "install.sh") -Text $installSh
 
@@ -133,6 +177,11 @@ set -euo pipefail
 rm -rf "${HOME}/.local/share/bullpen-computer-room"
 rm -f "${HOME}/.local/bin/bullpen"
 rm -f "${HOME}/.local/share/applications/bullpen-computer-room.desktop"
+rm -f "${HOME}/Desktop/BullPen Computer Room.desktop"
+rm -f "${HOME}/Desktop/bullpen-computer-room.desktop"
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "${HOME}/.local/share/applications" 2>/dev/null || true
+fi
 echo "Uninstalled BullPen Computer Room."
 '@
 Write-LfFile -Path (Join-Path $BuildDir "uninstall.sh") -Text $uninstallSh
@@ -176,18 +225,16 @@ if (-not (Test-Path (Join-Path $docsOutDir "README.txt"))) {
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Linux x64
 =============================================
-Quick start:
-  chmod +x ./run-bullpen.sh ./BullPen.x86_64
+Quick start (portable):
   ./run-bullpen.sh
 
-Optional user desktop install:
-  chmod +x ./install.sh
+Optional user desktop install (adds app menu entry, ~/Desktop shortcut, and 'bullpen' command):
   ./install.sh
 "@
 Write-LfFile -Path (Join-Path $BuildDir "README.txt") -Text $readmeTxt
 
 if (-not $SkipPackage) {
-    Write-Host "[4/4] Packaging Linux .tar.gz archive..." -ForegroundColor Yellow
+    Write-Host "[4/4] Packaging Linux .tar.gz archive (with POSIX +x permissions)..." -ForegroundColor Yellow
     $stageRoot = Join-Path $ReleaseDir "_stage_linux"
     $stageInner = Join-Path $stageRoot "BullPen-$Version-linux-x64"
     if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
@@ -198,14 +245,51 @@ if (-not $SkipPackage) {
     $tgzPath = Join-Path $ReleaseDir "BullPen-$Version-linux-x64.tar.gz"
     if (Test-Path $tgzPath) { Remove-Item $tgzPath -Force }
 
-    Push-Location $stageRoot
-    try {
-        & tar.exe -czf $tgzPath "BullPen-$Version-linux-x64"
-        if ($LASTEXITCODE -ne 0) { throw "tar.exe packaging failed." }
-    }
-    finally {
-        Pop-Location
-        Remove-Item $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pythonCmd) {
+        $pyPack = @'
+import os, sys, tarfile
+
+stage_root, folder_name, out_tgz = sys.argv[1], sys.argv[2], sys.argv[3]
+src_dir = os.path.join(stage_root, folder_name)
+
+def set_posix_perms(tarinfo):
+    tarinfo.uid = 0
+    tarinfo.gid = 0
+    tarinfo.uname = ""
+    tarinfo.gname = ""
+    if tarinfo.isdir():
+        tarinfo.mode = 0o755
+    else:
+        base = os.path.basename(tarinfo.name)
+        if base.endswith(".sh") or base.endswith(".x86_64") or base.endswith(".desktop"):
+            tarinfo.mode = 0o755
+        else:
+            tarinfo.mode = 0o644
+    return tarinfo
+
+with tarfile.open(out_tgz, "w:gz") as tf:
+    tf.add(src_dir, arcname=folder_name, filter=set_posix_perms)
+'@
+        $pyFile = Join-Path $stageRoot "_pack_linux.py"
+        Write-LfFile -Path $pyFile -Text $pyPack
+        try {
+            & $pythonCmd.Source $pyFile $stageRoot "BullPen-$Version-linux-x64" $tgzPath
+            if ($LASTEXITCODE -ne 0) { throw "Python tar.gz packaging failed." }
+        }
+        finally {
+            Remove-Item $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } else {
+        Push-Location $stageRoot
+        try {
+            & tar.exe -czf $tgzPath "BullPen-$Version-linux-x64"
+            if ($LASTEXITCODE -ne 0) { throw "tar.exe packaging failed." }
+        }
+        finally {
+            Pop-Location
+            Remove-Item $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 
     $tgzMb = [Math]::Round((Get-Item $tgzPath).Length / 1MB, 2)
