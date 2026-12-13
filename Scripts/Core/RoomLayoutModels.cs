@@ -408,6 +408,7 @@ namespace BullPen.Core
                     Add(l, "prop_water", "WaterCooler", "WATER", 8.4f, 5.8f, 0f);
                     Add(l, "prop_files1", "FilingCabinet", "FILES", 9.68f, 2.0f, 270f);
                     Add(l, "prop_files2", "FilingCabinet", "FILES", 9.68f, 2.6f, 270f);
+                    Add(l, "prop_books", "Bookshelf", "DOCS", 2.5f, -7.80f, 180f);
                     Add(l, "prop_board", "Whiteboard", "BOARD", -4.0f, -7.95f, 180f);
                     Add(l, "sconce_w", "WallSconce", "SCONCE", -9.88f, -1.0f, 90f);
                     Add(l, "sconce_e", "WallSconce", "SCONCE", 9.88f, -1.0f, 270f);
@@ -458,6 +459,7 @@ namespace BullPen.Core
                 {
                     var l = CreateLogicalLayout("BullPen Mainframe Room", 18.0f, 14.0f, 3.4f, host, tnPort, lpPort);
                     Add(l, "prop_board", "Whiteboard", "BOARD", -5.0f, -6.95f, 180f);
+                    Add(l, "prop_books", "Bookshelf", "DOCS", -8.80f, -5.2f, 90f);
                     Add(l, "prop_water", "WaterCooler", "WATER", 8.2f, -5.5f, 270f);
                     Add(l, "prop_coffee", "CoffeeStation", "COFFEE", -7.5f, 5.4f, 90f);
                     Add(l, "prop_files", "FilingCabinet", "FILES", 8.68f, -3.2f, 270f);

@@ -153,6 +153,26 @@ Toggle "Auto start audio" under Graphics & Audio (F10).
 "@
 Write-LfFile -Path (Join-Path $audioOutDir "README.txt") -Text $audioReadme
 
+# Create portable Documents folder for IBM Reference Manuals Bookshelf
+$docsOutDir = Join-Path $BuildDir "Documents"
+New-Item -ItemType Directory -Force -Path $docsOutDir | Out-Null
+$docsSrcDir = Join-Path $ProjectRoot "Documents"
+if (Test-Path $docsSrcDir) {
+    Get-ChildItem -Path $docsSrcDir -Force | Copy-Item -Destination $docsOutDir -Recurse -Force
+}
+$docsReadme = @"
+BullPen Reference Manuals Library
+=================================
+Place any .pdf, .txt, .md, .jcl, or .html reference manuals in this Documents folder
+(subfolders are supported too).
+
+Click or press E on any IBM Reference Manuals Bookshelf in the 3D room to browse,
+preview text manuals inline, or launch PDFs in your default viewer.
+"@
+if (-not (Test-Path (Join-Path $docsOutDir "README.txt"))) {
+    Write-LfFile -Path (Join-Path $docsOutDir "README.txt") -Text $docsReadme
+}
+
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Linux x64
 =============================================

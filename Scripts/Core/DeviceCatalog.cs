@@ -46,7 +46,8 @@ namespace BullPen.Core
         FilingCabinet,
         Whiteboard,
         PaperBoxes,
-        CoffeeStation
+        CoffeeStation,
+        Bookshelf
     }
 
     /// <summary>
@@ -98,7 +99,8 @@ namespace BullPen.Core
             (Category == DeviceCategory.Partition ||
              ModelType == DeviceModelType.WallSconce ||
              ModelType == DeviceModelType.Whiteboard ||
-             ModelType == DeviceModelType.FilingCabinet) ? 0.0f : 0.16f;
+             ModelType == DeviceModelType.FilingCabinet ||
+             ModelType == DeviceModelType.Bookshelf) ? 0.0f : 0.16f;
 
         public void GetWorldObbs(float cx, float cz, float yawDeg, List<Obb2D> dest, float customWidthMeters = 0f)
         {
@@ -606,6 +608,21 @@ namespace BullPen.Core
                 MapColor = new Color(0.54f, 0.36f, 0.24f, 0.95f),
                 DefaultCuuPrefix = "CF",
                 Description = "Break-area credenza with dual-burner drip coffee brewer, glass carafe, ceramic mugs, and creamer/sugar canisters."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.Bookshelf,
+                Key = "Bookshelf",
+                DisplayName = "IBM Reference Manuals Bookshelf",
+                ShortLabel = "DOCS",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 1.28f,
+                DepthMeters = 0.40f,
+                HeightMeters = 1.56f,
+                TeleportStandOffMeters = 1.45f,
+                MapColor = new Color(0.24f, 0.48f, 0.78f, 0.95f),
+                DefaultCuuPrefix = "DOC",
+                Description = "3-tier steel reference manual rack filled with IBM binders. Click or press E to browse & open local PDF/TXT/MD manuals in the Documents folder."
             }
         };
 

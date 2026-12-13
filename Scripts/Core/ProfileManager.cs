@@ -52,6 +52,7 @@ namespace BullPen.Core
 
         public static string UserDataRoot => Path.Combine(BaseExecutableDirectory, "UserData");
         public static string ProfilesRoot => Path.Combine(UserDataRoot, "Profiles");
+        public static string DocumentsRoot => Path.Combine(BaseExecutableDirectory, "Documents");
         public static string ActiveManifestPath => Path.Combine(UserDataRoot, "active_profile.json");
 
         public static string ActiveProfileName

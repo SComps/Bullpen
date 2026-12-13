@@ -107,6 +107,9 @@ namespace BullPen.Devices
                 case DeviceModelType.CoffeeStation:
                     BuildCoffeeStation(visualRoot, p);
                     break;
+                case DeviceModelType.Bookshelf:
+                    BuildBookshelf(visualRoot, p);
+                    break;
                 default:
                     BuildTerminal3279(visualRoot, p);
                     break;
@@ -2645,14 +2648,19 @@ namespace BullPen.Devices
             var mount = new Node3D { Name = "DiscoCeilingMount", Position = new Vector3(0f, 3.40f, 0f) };
             vis.AddChild(mount);
 
-            // Ceiling motor canopy + chrome drop rod
-            CreateCylinder("MotorCanopy", mount, new Vector3(0f, -0.025f, 0f), Vector3.Zero, new Vector3(0.18f, 0.025f, 0.18f), p.Charcoal);
-            CreateCylinder("MotorCollar", mount, new Vector3(0f, -0.065f, 0f), Vector3.Zero, new Vector3(0.085f, 0.025f, 0.085f), matChrome);
-            CreateCylinder("DropRod", mount, new Vector3(0f, -0.26f, 0f), Vector3.Zero, new Vector3(0.016f, 0.19f, 0.016f), matChrome);
+            // Ceiling motor canopy & recessed hatch ring (stays fixed at ceiling)
+            CreateCylinder("MotorCanopy", mount, new Vector3(0f, -0.015f, 0f), Vector3.Zero, new Vector3(0.27f, 0.015f, 0.27f), p.Charcoal);
+            CreateCylinder("MotorCollar", mount, new Vector3(0f, -0.032f, 0f), Vector3.Zero, new Vector3(0.23f, 0.012f, 0.23f), matChrome);
+
+            // Retractable drop rig (tucked up into ceiling when OFF; lowers smoothly when ON)
+            var retractRig = new Node3D { Name = "DiscoRetractRig", Position = Vector3.Zero };
+            mount.AddChild(retractRig);
+
+            CreateCylinder("DropRod", retractRig, new Vector3(0f, -0.26f, 0f), Vector3.Zero, new Vector3(0.016f, 0.24f, 0.016f), matChrome);
 
             // Spinning mirror sphere pivot
             var pivot = new Node3D { Name = "DiscoSpherePivot", Position = new Vector3(0f, -0.58f, 0f) };
-            mount.AddChild(pivot);
+            retractRig.AddChild(pivot);
 
             // Faceted mirror ball built via flat-shaded geodesic/lat-lon quads so every tile glints independently
             var st = new SurfaceTool();
@@ -2965,6 +2973,36 @@ namespace BullPen.Devices
             CreateCyl("Mug2", vis, new Vector3(0.30f, 0.908f, 0.14f), 0.038f, 0.092f, matMugBlue);
             CreateCyl("Mug3", vis, new Vector3(0.42f, 0.908f, 0.10f), 0.038f, 0.092f, matMugWhite);
             CreateBox("NapkinStack", vis, new Vector3(0.46f, 0.89f, -0.08f), new Vector3(0.12f, 0.055f, 0.12f), matMugWhite);
+        }
+
+        private static void BuildBookshelf(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matBlue = DeviceMaterialPalette.MakeLit(new Color(0.14f, 0.36f, 0.68f), null, 0.04f, 0.38f);
+            var matYellow = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.68f, 0.18f), null, 0.04f, 0.38f);
+            var matCream = DeviceMaterialPalette.MakeLit(new Color(0.90f, 0.88f, 0.80f), null, 0.02f, 0.32f);
+            var matRed = DeviceMaterialPalette.MakeLit(new Color(0.72f, 0.14f, 0.16f), null, 0.04f, 0.40f);
+            var matGreen = DeviceMaterialPalette.MakeLit(new Color(0.18f, 0.50f, 0.30f), null, 0.04f, 0.38f);
+
+            // Tall 3-tier steel IBM reference manual binder rack (back flush at Z = -0.19)
+            CreateBox("RackPostL", vis, new Vector3(-0.62f, 0.78f, 0f), new Vector3(0.04f, 1.56f, 0.36f), p.Charcoal);
+            CreateBox("RackPostR", vis, new Vector3(0.62f, 0.78f, 0f), new Vector3(0.04f, 1.56f, 0.36f), p.Charcoal);
+            CreateBox("RackBack", vis, new Vector3(0f, 0.78f, -0.17f), new Vector3(1.24f, 1.54f, 0.02f), p.Charcoal);
+            CreateBox("RackTopCap", vis, new Vector3(0f, 1.555f, 0f), new Vector3(1.28f, 0.025f, 0.38f), p.Charcoal);
+
+            StandardMaterial3D[] binderColors = { matBlue, matYellow, matCream, matBlue, matGreen, matRed, matBlue };
+            for (int shelf = 0; shelf < 3; shelf++)
+            {
+                float sy = 0.24f + shelf * 0.44f;
+                CreateBox($"ManualShelf_{shelf}", vis, new Vector3(0f, sy, 0f), new Vector3(1.22f, 0.025f, 0.34f), p.Aluminum);
+                for (int b = 0; b < 14; b++)
+                {
+                    float bx = -0.54f + b * 0.082f;
+                    float bh = 0.28f + ((b + shelf) % 3) * 0.025f;
+                    var mat = binderColors[(shelf * 5 + b) % binderColors.Length];
+                    CreateBox($"ManualBinder_{shelf}_{b}", vis, new Vector3(bx, sy + bh * 0.5f + 0.012f, 0.01f), new Vector3(0.058f, bh, 0.25f), mat);
+                    CreateBox($"BinderLabel_{shelf}_{b}", vis, new Vector3(bx, sy + bh * 0.72f, 0.138f), new Vector3(0.036f, 0.055f, 0.004f), matCream);
+                }
+            }
         }
 
         private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)
