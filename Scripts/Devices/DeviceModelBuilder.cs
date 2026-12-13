@@ -110,6 +110,9 @@ namespace BullPen.Devices
                 case DeviceModelType.Bookshelf:
                     BuildBookshelf(visualRoot, p);
                     break;
+                case DeviceModelType.ConferenceTable:
+                    BuildConferenceTable(visualRoot, p);
+                    break;
                 default:
                     BuildTerminal3279(visualRoot, p);
                     break;
@@ -3003,6 +3006,88 @@ namespace BullPen.Devices
                     CreateBox($"BinderLabel_{shelf}_{b}", vis, new Vector3(bx, sy + bh * 0.72f, 0.138f), new Vector3(0.036f, 0.055f, 0.004f), matCream);
                 }
             }
+        }
+
+        private static void BuildConferenceTable(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matWalnut = DeviceMaterialPalette.MakeLit(new Color(0.36f, 0.21f, 0.12f), null, 0.08f, 0.68f);
+            var matWalnutEdge = DeviceMaterialPalette.MakeLit(new Color(0.24f, 0.13f, 0.07f), null, 0.06f, 0.52f);
+            var matLeather = DeviceMaterialPalette.MakeLit(new Color(0.34f, 0.13f, 0.12f), null, 0.06f, 0.56f); // Executive oxblood leather
+            var matLeatherHi = DeviceMaterialPalette.MakeLit(new Color(0.40f, 0.16f, 0.15f), null, 0.05f, 0.62f);
+            var matChrome = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.86f, 0.90f), null, 0.92f, 0.88f);
+            var matPaper = DeviceMaterialPalette.MakeLit(new Color(0.95f, 0.94f, 0.86f), null, 0.02f, 0.25f);
+            var matYellowPad = DeviceMaterialPalette.MakeLit(new Color(0.96f, 0.90f, 0.52f), null, 0.02f, 0.25f);
+
+            // Large walnut conference tabletop (2.76m x 1.12m) with chamfered edge trim
+            CreateBox("TableTop", vis, new Vector3(0f, 0.745f, 0f), new Vector3(2.76f, 0.052f, 1.12f), matWalnut);
+            CreateBox("TableApron", vis, new Vector3(0f, 0.708f, 0f), new Vector3(2.68f, 0.028f, 1.04f), matWalnutEdge);
+
+            // Twin architectural pedestal bases + brushed chrome stretcher bar
+            foreach (float px in new[] { -0.88f, 0.88f })
+            {
+                CreateBox($"PedestalCol_{px:0.0}", vis, new Vector3(px, 0.36f, 0f), new Vector3(0.24f, 0.66f, 0.54f), matWalnutEdge);
+                CreateBox($"PedestalFoot_{px:0.0}", vis, new Vector3(px, 0.025f, 0f), new Vector3(0.32f, 0.05f, 0.76f), p.Charcoal);
+                CreateBox($"PedestalTrim_{px:0.0}", vis, new Vector3(px, 0.052f, 0f), new Vector3(0.28f, 0.012f, 0.72f), matChrome);
+            }
+            CreateBox("StretcherBar", vis, new Vector3(0f, 0.22f, 0f), new Vector3(1.66f, 0.045f, 0.06f), matChrome);
+
+            // Center tabletop conference speakerphone, brass power grommet, and legal pads
+            CreateBox("PowerGrommet", vis, new Vector3(0f, 0.774f, 0f), new Vector3(0.30f, 0.008f, 0.12f), p.Charcoal);
+            CreateBox("SpeakerPhoneBase", vis, new Vector3(0.24f, 0.786f, 0f), new Vector3(0.20f, 0.026f, 0.18f), p.Charcoal);
+            CreateBox("SpeakerPhoneGrille", vis, new Vector3(0.24f, 0.801f, -0.02f), new Vector3(0.14f, 0.006f, 0.09f), p.Aluminum);
+            CreateBox("LegalPad1", vis, new Vector3(-0.76f, 0.775f, 0.32f), new Vector3(0.22f, 0.008f, 0.28f), matYellowPad, new Vector3(0f, 6f, 0f));
+            CreateBox("LegalPad2", vis, new Vector3(0.72f, 0.775f, -0.32f), new Vector3(0.22f, 0.008f, 0.28f), matPaper, new Vector3(0f, -8f, 0f));
+            CreateCyl("ConfMug1", vis, new Vector3(-0.54f, 0.815f, 0.28f), 0.036f, 0.088f, matPaper);
+            CreateCyl("ConfMug2", vis, new Vector3(0.95f, 0.815f, -0.26f), 0.036f, 0.088f, p.IbmBlue);
+
+            // Helper to build a plush executive swivel armchair (local +Z faces the table)
+            void AddComfyChair(string name, Vector3 pos, float yawDeg)
+            {
+                var ch = new Node3D { Name = name, Position = pos, RotationDegrees = new Vector3(0f, yawDeg, 0f) };
+                vis.AddChild(ch);
+
+                // 5-star chrome caster base & pneumatic cylinder
+                CreateCyl("LiftCol", ch, new Vector3(0f, 0.25f, 0f), 0.028f, 0.34f, matChrome);
+                for (int leg = 0; leg < 5; leg++)
+                {
+                    float ang = leg * 72f;
+                    var arm = new Node3D { Position = new Vector3(0f, 0.065f, 0f), RotationDegrees = new Vector3(0f, ang, 0f) };
+                    ch.AddChild(arm);
+                    CreateBox($"Leg_{leg}", arm, new Vector3(0f, 0f, 0.14f), new Vector3(0.034f, 0.024f, 0.28f), matChrome);
+                    CreateCyl($"Caster_{leg}", arm, new Vector3(0f, -0.032f, 0.26f), 0.026f, 0.032f, p.Charcoal, new Vector3(0f, 0f, 90f));
+                }
+
+                // Thick plush seat cushion + rounded front waterfall bolster
+                CreateBox("SeatBase", ch, new Vector3(0f, 0.43f, 0.01f), new Vector3(0.50f, 0.04f, 0.48f), p.Charcoal);
+                CreateBox("SeatCushion", ch, new Vector3(0f, 0.485f, 0.02f), new Vector3(0.52f, 0.095f, 0.50f), matLeather);
+                CreateCyl("SeatFrontBolster", ch, new Vector3(0f, 0.485f, 0.265f), 0.048f, 0.50f, matLeatherHi, new Vector3(0f, 0f, 90f));
+
+                // High-back ergonomic cushioned backrest + lumbar & headrest bolsters
+                CreateBox("BackSpine", ch, new Vector3(0f, 0.72f, -0.23f), new Vector3(0.10f, 0.48f, 0.04f), p.Charcoal, new Vector3(-8f, 0f, 0f));
+                CreateBox("BackCushion", ch, new Vector3(0f, 0.79f, -0.20f), new Vector3(0.49f, 0.54f, 0.10f), matLeather, new Vector3(-8f, 0f, 0f));
+                CreateCyl("LumbarPad", ch, new Vector3(0f, 0.62f, -0.155f), 0.045f, 0.46f, matLeatherHi, new Vector3(0f, 0f, 90f));
+                CreateCyl("HeadrestPad", ch, new Vector3(0f, 1.045f, -0.235f), 0.052f, 0.44f, matLeatherHi, new Vector3(0f, 0f, 90f));
+
+                // Brushed chrome armrest loops + padded leather arm caps
+                foreach (float sx in new[] { -0.275f, 0.275f })
+                {
+                    CreateBox($"ArmPostF_{sx:0.0}", ch, new Vector3(sx, 0.565f, 0.11f), new Vector3(0.024f, 0.20f, 0.028f), matChrome);
+                    CreateBox($"ArmPostB_{sx:0.0}", ch, new Vector3(sx, 0.565f, -0.14f), new Vector3(0.024f, 0.20f, 0.028f), matChrome);
+                    CreateBox($"ArmPad_{sx:0.0}", ch, new Vector3(sx, 0.675f, -0.01f), new Vector3(0.068f, 0.042f, 0.36f), matLeatherHi);
+                }
+            }
+
+            // 3 chairs along North side (facing +Z), 3 along South side (facing -Z), 2 head chairs (East/West)
+            AddComfyChair("Chair_N1", new Vector3(-0.84f, 0f, -0.68f), 4f);
+            AddComfyChair("Chair_N2", new Vector3(0.00f, 0f, -0.70f), -2f);
+            AddComfyChair("Chair_N3", new Vector3(0.84f, 0f, -0.68f), -6f);
+
+            AddComfyChair("Chair_S1", new Vector3(-0.84f, 0f, 0.68f), 176f);
+            AddComfyChair("Chair_S2", new Vector3(0.00f, 0f, 0.70f), 183f);
+            AddComfyChair("Chair_S3", new Vector3(0.84f, 0f, 0.68f), 174f);
+
+            AddComfyChair("Chair_W", new Vector3(-1.46f, 0f, 0.0f), 92f);
+            AddComfyChair("Chair_E", new Vector3(1.46f, 0f, 0.0f), -88f);
         }
 
         private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)

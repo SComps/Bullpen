@@ -47,7 +47,8 @@ namespace BullPen.Core
         Whiteboard,
         PaperBoxes,
         CoffeeStation,
-        Bookshelf
+        Bookshelf,
+        ConferenceTable
     }
 
     /// <summary>
@@ -623,6 +624,21 @@ namespace BullPen.Core
                 MapColor = new Color(0.24f, 0.48f, 0.78f, 0.95f),
                 DefaultCuuPrefix = "DOC",
                 Description = "3-tier steel reference manual rack filled with IBM binders. Click or press E to browse & open local PDF/TXT/MD manuals in the Documents folder."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.ConferenceTable,
+                Key = "ConferenceTable",
+                DisplayName = "Executive Conference Table & Chairs",
+                ShortLabel = "CONF",
+                Category = DeviceCategory.OfficeProp,
+                WidthMeters = 3.40f,
+                DepthMeters = 1.85f,
+                HeightMeters = 1.08f,
+                TeleportStandOffMeters = 2.0f,
+                MapColor = new Color(0.50f, 0.30f, 0.20f, 0.95f),
+                DefaultCuuPrefix = "CF",
+                Description = "Large polished walnut conference table surrounded by 8 plush executive leather swivel armchairs, speakerphone, and meeting pads."
             }
         };
 
