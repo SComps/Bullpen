@@ -67,13 +67,20 @@ namespace BullPen.Devices
         public static AudioStreamWav CardFeed => _cardFeed ??= BuildCardFeed();
         public static AudioStreamWav LightSwitchClick => _lightSwitchClick ??= BuildLightSwitchClick();
 
-        /// <summary>
-        /// Discovers and loads the first MP3 file in the Audio folder (checking external Audio/
-        /// beside the executable first, then res://Audio/ inside the project/PCK) configured to play once (Loop = false).
-        /// </summary>
-        public static AudioStreamMP3 LoadRoomIntroMp3(out string trackName)
+        public sealed class RoomAudioTrackInfo
         {
-            trackName = "";
+            public string PathOrRes { get; init; } = "";
+            public bool IsExternal { get; init; }
+            public string TrackName { get; init; } = "";
+        }
+
+        /// <summary>
+        /// Discovers all MP3 files in the Audio folder (checking external Audio/ beside the executable first,
+        /// then res://Audio/ inside the project/PCK), sorted alphabetically so multi-track folders play in order once.
+        /// </summary>
+        public static System.Collections.Generic.List<RoomAudioTrackInfo> DiscoverRoomIntroMp3Tracks()
+        {
+            var tracks = new System.Collections.Generic.List<RoomAudioTrackInfo>();
             try
             {
                 // 1. Check external Audio/ folder next to executable (ensure directory exists so users can drop MP3s in)
@@ -84,15 +91,19 @@ namespace BullPen.Devices
                 }
                 if (System.IO.Directory.Exists(extDir))
                 {
-                    foreach (string full in System.IO.Directory.GetFiles(extDir, "*.mp3"))
+                    string[] extFiles = System.IO.Directory.GetFiles(extDir, "*.mp3");
+                    Array.Sort(extFiles, StringComparer.OrdinalIgnoreCase);
+                    foreach (string full in extFiles)
                     {
-                        byte[] bytes = System.IO.File.ReadAllBytes(full);
-                        if (bytes.Length > 128)
+                        tracks.Add(new RoomAudioTrackInfo
                         {
-                            trackName = System.IO.Path.GetFileNameWithoutExtension(full);
-                            return new AudioStreamMP3 { Data = bytes, Loop = false };
-                        }
+                            PathOrRes = full,
+                            IsExternal = true,
+                            TrackName = System.IO.Path.GetFileNameWithoutExtension(full)
+                        });
                     }
+                    if (tracks.Count > 0)
+                        return tracks;
                 }
 
                 // 2. Check res://Audio/ inside project or exported .pck
@@ -100,6 +111,8 @@ namespace BullPen.Devices
                 using var dir = DirAccess.Open("res://Audio");
                 if (dir != null)
                 {
+                    var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var resFiles = new System.Collections.Generic.List<string>();
                     dir.ListDirBegin();
                     string file = dir.GetNext();
                     while (!string.IsNullOrEmpty(file))
@@ -112,37 +125,74 @@ namespace BullPen.Devices
                             else if (baseName.EndsWith(".mp3.remap", StringComparison.OrdinalIgnoreCase))
                                 baseName = baseName.Substring(0, baseName.Length - ".remap".Length);
 
-                            if (baseName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
-                            {
-                                string resPath = "res://Audio/" + baseName;
-                                trackName = System.IO.Path.GetFileNameWithoutExtension(baseName);
-                                if (ResourceLoader.Exists(resPath))
-                                {
-                                    var loaded = ResourceLoader.Load<AudioStreamMP3>(resPath);
-                                    if (loaded != null)
-                                    {
-                                        loaded.Loop = false;
-                                        return loaded;
-                                    }
-                                }
-                                if (FileAccess.FileExists(resPath))
-                                {
-                                    byte[] bytes = FileAccess.GetFileAsBytes(resPath);
-                                    if (bytes.Length > 128)
-                                        return new AudioStreamMP3 { Data = bytes, Loop = false };
-                                }
-                            }
+                            if (baseName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) && seen.Add(baseName))
+                                resFiles.Add(baseName);
                         }
                         file = dir.GetNext();
                     }
                     dir.ListDirEnd();
+
+                    resFiles.Sort(StringComparer.OrdinalIgnoreCase);
+                    foreach (string baseName in resFiles)
+                    {
+                        tracks.Add(new RoomAudioTrackInfo
+                        {
+                            PathOrRes = "res://Audio/" + baseName,
+                            IsExternal = false,
+                            TrackName = System.IO.Path.GetFileNameWithoutExtension(baseName)
+                        });
+                    }
                 }
             }
             catch (Exception ex)
             {
-                GD.PushWarning($"[MainframeAudioSynth] Failed to load room intro audio: {ex.Message}");
+                GD.PushWarning($"[MainframeAudioSynth] Failed to scan room intro audio: {ex.Message}");
+            }
+            return tracks;
+        }
+
+        public static AudioStreamMP3 LoadRoomIntroMp3Track(RoomAudioTrackInfo track)
+        {
+            if (track == null || string.IsNullOrEmpty(track.PathOrRes)) return null;
+            try
+            {
+                if (track.IsExternal)
+                {
+                    if (!System.IO.File.Exists(track.PathOrRes)) return null;
+                    byte[] bytes = System.IO.File.ReadAllBytes(track.PathOrRes);
+                    return bytes.Length > 128 ? new AudioStreamMP3 { Data = bytes, Loop = false } : null;
+                }
+
+                if (ResourceLoader.Exists(track.PathOrRes))
+                {
+                    var loaded = ResourceLoader.Load<AudioStreamMP3>(track.PathOrRes);
+                    if (loaded != null)
+                    {
+                        loaded.Loop = false;
+                        return loaded;
+                    }
+                }
+                if (FileAccess.FileExists(track.PathOrRes))
+                {
+                    byte[] bytes = FileAccess.GetFileAsBytes(track.PathOrRes);
+                    if (bytes.Length > 128)
+                        return new AudioStreamMP3 { Data = bytes, Loop = false };
+                }
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[MainframeAudioSynth] Failed to load room intro track '{track.TrackName}': {ex.Message}");
             }
             return null;
+        }
+
+        public static AudioStreamMP3 LoadRoomIntroMp3(out string trackName)
+        {
+            trackName = "";
+            var tracks = DiscoverRoomIntroMp3Tracks();
+            if (tracks.Count == 0) return null;
+            trackName = tracks[0].TrackName;
+            return LoadRoomIntroMp3Track(tracks[0]);
         }
 
         // Pooled 2D one-shot voice ring for crisp overlapping keystrokes & UI clicks

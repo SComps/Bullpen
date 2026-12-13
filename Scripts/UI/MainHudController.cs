@@ -20,6 +20,11 @@ namespace BullPen.UI
         private Label _fpsLabel;
         private AudioStreamPlayer _introAudioPlayer;
         private AudioStreamMP3 _introAudioStream;
+        private System.Collections.Generic.List<MainframeAudioSynth.RoomAudioTrackInfo> _introPlaylist =
+            new System.Collections.Generic.List<MainframeAudioSynth.RoomAudioTrackInfo>();
+        private int _introTrackIndex;
+        private int _introPlayGeneration;
+        private bool _introManualStop;
         private string _introTrackName = "";
         private Control _crosshair;
         private PanelContainer _hoverBanner;
@@ -289,7 +294,7 @@ namespace BullPen.UI
         private void SetupRoomIntroAudio()
         {
             _introAudioPlayer = new AudioStreamPlayer { Name = "RoomIntroAudioPlayer" };
-            _introAudioPlayer.Finished += UpdateAudioButton;
+            _introAudioPlayer.Finished += OnIntroTrackFinished;
             AddChild(_introAudioPlayer);
 
             if (MainBootstrap.IsSelfTestMode)
@@ -298,32 +303,101 @@ namespace BullPen.UI
                 return;
             }
 
-            // Load the MP3 asynchronously on a background thread so startup & GUI never stall
+            // Discover playlist & load first MP3 asynchronously on a background thread so startup & GUI never stall
+            int gen = ++_introPlayGeneration;
             System.Threading.Tasks.Task.Run(() =>
             {
-                var stream = MainframeAudioSynth.LoadRoomIntroMp3(out string name);
-                return (stream, name);
+                var tracks = MainframeAudioSynth.DiscoverRoomIntroMp3Tracks();
+                AudioStreamMP3 firstStream = tracks.Count > 0 ? MainframeAudioSynth.LoadRoomIntroMp3Track(tracks[0]) : null;
+                return (tracks, firstStream);
             }).ContinueWith(t =>
             {
                 if (t.IsFaulted || t.IsCanceled) return;
-                var (stream, name) = t.Result;
+                var (tracks, firstStream) = t.Result;
                 Callable.From(() =>
                 {
                     if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
-                    _introAudioStream = stream;
-                    _introTrackName = name ?? "";
+                    if (gen != _introPlayGeneration) return;
+                    _introPlaylist = tracks ?? new System.Collections.Generic.List<MainframeAudioSynth.RoomAudioTrackInfo>();
+                    _introTrackIndex = 0;
+                    _introManualStop = false;
+                    _introAudioStream = firstStream;
+                    _introTrackName = _introPlaylist.Count > 0 ? _introPlaylist[0].TrackName : "";
                     if (_introAudioStream != null)
                     {
                         _introAudioPlayer.Stream = _introAudioStream;
                         SyncIntroAudioVolume();
                         if (_gfxMgr.Current.AutoStartAudio && !_gfxMgr.Current.AudioMuted && !_introAudioPlayer.Playing)
-                        {
                             _introAudioPlayer.Play();
-                        }
                     }
                     UpdateAudioButton();
                 }).CallDeferred();
             });
+            UpdateAudioButton();
+        }
+
+        private void OnIntroTrackFinished()
+        {
+            if (_introManualStop || RoomAudioMix.Muted || _introPlaylist.Count <= 1)
+            {
+                _introTrackIndex = 0;
+                UpdateAudioButton();
+                return;
+            }
+
+            // Cycle through remaining MP3 tracks in Audio/ ONE time, then stop
+            int nextIdx = _introTrackIndex + 1;
+            if (nextIdx >= _introPlaylist.Count)
+            {
+                _introTrackIndex = 0;
+                UpdateAudioButton();
+                return;
+            }
+
+            PlayIntroTrackAsync(nextIdx);
+        }
+
+        private void PlayIntroTrackAsync(int index)
+        {
+            if (index < 0 || index >= _introPlaylist.Count)
+            {
+                UpdateAudioButton();
+                return;
+            }
+            var track = _introPlaylist[index];
+            _introTrackIndex = index;
+            _introTrackName = track.TrackName;
+            int gen = ++_introPlayGeneration;
+
+            System.Threading.Tasks.Task.Run(() => MainframeAudioSynth.LoadRoomIntroMp3Track(track))
+                .ContinueWith(t =>
+                {
+                    if (t.IsFaulted || t.IsCanceled) return;
+                    var stream = t.Result;
+                    Callable.From(() =>
+                    {
+                        if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+                        if (gen != _introPlayGeneration || _introManualStop) return;
+                        if (stream == null)
+                        {
+                            // Skip unreadable file and try next in playlist once
+                            OnIntroTrackFinished();
+                            return;
+                        }
+                        stream.Loop = false;
+                        _introAudioStream = stream;
+                        _introAudioPlayer.Stream = stream;
+                        float gain = RoomAudioMix.EffectiveUiGain;
+                        if (gain <= 0.001f)
+                        {
+                            UpdateAudioButton();
+                            return;
+                        }
+                        _introAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.55f * gain);
+                        _introAudioPlayer.Play();
+                        UpdateAudioButton();
+                    }).CallDeferred();
+                });
             UpdateAudioButton();
         }
 
@@ -334,7 +408,10 @@ namespace BullPen.UI
             if (gain <= 0.001f)
             {
                 if (_introAudioPlayer.Playing)
+                {
+                    _introManualStop = true;
                     _introAudioPlayer.Stop();
+                }
                 _introAudioPlayer.VolumeDb = -80f;
             }
             else
@@ -349,41 +426,51 @@ namespace BullPen.UI
             if (_introAudioPlayer == null || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
             if (_introAudioPlayer.Playing)
             {
+                _introManualStop = true;
+                _introPlayGeneration++;
                 _introAudioPlayer.Stop();
                 UpdateAudioButton();
                 return;
             }
 
-            if (_introAudioStream == null)
-            {
-                _introAudioStream = MainframeAudioSynth.LoadRoomIntroMp3(out _introTrackName);
-                if (_introAudioStream != null)
-                    _introAudioPlayer.Stream = _introAudioStream;
-            }
+            if (RoomAudioMix.EffectiveUiGain <= 0.001f) return;
 
-            if (_introAudioStream == null)
-            {
-                UpdateAudioButton();
-                return;
-            }
-
-            _introAudioStream.Loop = false;
-            float gain = RoomAudioMix.EffectiveUiGain;
-            if (gain <= 0.001f) return;
-            _introAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.55f * gain);
-            _introAudioPlayer.Play();
-            UpdateAudioButton();
+            // Re-scan Audio/ folder in case user added or changed MP3 files, then play through playlist once
+            _introManualStop = false;
+            int gen = ++_introPlayGeneration;
+            System.Threading.Tasks.Task.Run(() => MainframeAudioSynth.DiscoverRoomIntroMp3Tracks())
+                .ContinueWith(t =>
+                {
+                    if (t.IsFaulted || t.IsCanceled) return;
+                    var tracks = t.Result;
+                    Callable.From(() =>
+                    {
+                        if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+                        if (gen != _introPlayGeneration || _introManualStop) return;
+                        _introPlaylist = tracks ?? new System.Collections.Generic.List<MainframeAudioSynth.RoomAudioTrackInfo>();
+                        if (_introPlaylist.Count == 0)
+                        {
+                            _introAudioStream = null;
+                            _introTrackName = "";
+                            UpdateAudioButton();
+                            return;
+                        }
+                        PlayIntroTrackAsync(0);
+                    }).CallDeferred();
+                });
         }
 
         private void UpdateAudioButton()
         {
             if (_audioToggleBtn == null || !GodotObject.IsInstanceValid(_audioToggleBtn)) return;
-            bool hasTrack = _introAudioStream != null;
+            bool hasTrack = _introPlaylist.Count > 0 || _introAudioStream != null;
             bool playing = _introAudioPlayer != null && GodotObject.IsInstanceValid(_introAudioPlayer) && _introAudioPlayer.Playing;
             _audioToggleBtn.Disabled = !hasTrack;
             _audioToggleBtn.Text = playing ? "Stop Audio (F8)" : "Play Audio (F8)";
+            string countTag = _introPlaylist.Count > 1 ? $" ({_introTrackIndex + 1}/{_introPlaylist.Count})" : "";
             _audioToggleBtn.TooltipText = hasTrack
-                ? (playing ? $"Playing: {_introTrackName} — Click or press F8 to stop" : $"Play {_introTrackName} once (F8)")
+                ? (playing ? $"Playing{countTag}: {_introTrackName} — Click or press F8 to stop"
+                           : (_introPlaylist.Count > 1 ? $"Play {_introPlaylist.Count} tracks in Audio folder once (F8)" : $"Play {_introTrackName} once (F8)"))
                 : "No MP3 found in Audio folder";
         }
 
