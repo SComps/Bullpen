@@ -41,7 +41,6 @@ namespace j3270
         private TelnetState _state = TelnetState.Data;
         private readonly List<byte> _recordBuf = new List<byte>(4096);
         private readonly List<byte> _sbBuf = new List<byte>(128);
-        private bool _retriedWithoutLu;
 
         public J3270Session(int rows = 24, int cols = 80)
         {

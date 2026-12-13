@@ -626,7 +626,7 @@ namespace BullPen.Vt
         {
             _curRow = Math.Clamp(_savedRow, 0, _rows - 1);
             _curCol = Math.Clamp(_savedCol, 0, _cols - 1);
-            _curFg = _savedFg; _curBg = _savedBg; _savedAttr = _savedAttr;
+            _curFg = _savedFg; _curBg = _savedBg;
             _curAttr = _savedAttr;
             _originMode = _savedOrigin; _useDecGraphicsG0 = _savedDecG0;
             _useDecGraphicsG1 = _savedDecG1; _useG1Shift = _savedG1Shift;

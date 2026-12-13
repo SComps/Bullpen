@@ -424,7 +424,16 @@ namespace BullPen.Room
             AddStaticMeshBox("BadgeReader", doorRoot, new Vector3(0.84f, 1.18f, -0.04f), new Vector3(0.14f, 0.22f, 0.05f), _matCharcoal, false);
             AddStaticMeshBox("BadgeLed", doorRoot, new Vector3(0.84f, 1.24f, -0.07f), new Vector3(0.05f, 0.025f, 0.015f), _matLed, false);
             AddStaticMeshBox("ExitSignBox", doorRoot, new Vector3(0f, 2.52f, -0.04f), new Vector3(0.56f, 0.22f, 0.07f), _matCharcoal, false);
-            AddStaticMeshBox("ExitSignFace", doorRoot, new Vector3(0f, 2.52f, -0.08f), new Vector3(0.52f, 0.19f, 0.01f), _matExitSign, false);
+            // Use a QuadMesh (full 0..1 UVs) facing -Z into the room instead of BoxMesh (which maps 3x2 atlas UVs per face)
+            var exitFace = new MeshInstance3D
+            {
+                Name = "ExitSignFace",
+                Mesh = new QuadMesh { Size = new Vector2(0.52f, 0.19f) },
+                MaterialOverride = _matExitSign,
+                Position = new Vector3(0f, 2.52f, -0.078f),
+                RotationDegrees = new Vector3(0f, 180f, 0f)
+            };
+            doorRoot.AddChild(exitFace);
 
             // Wall Switch Panel on left door pier beside the Entry/Exit Door (facing -Z into the room)
             BuildEntryWallSwitches(southRoot);
