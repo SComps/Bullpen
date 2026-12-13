@@ -245,6 +245,11 @@ namespace BullPen
                     MainframeAudioSynth.BeamSpringKeyClick.Data.Length < 1000 ||
                     MainframeAudioSynth.ModelMKeyClick.Data.Length < 1000)
                     throw new Exception("MainframeAudioSynth failed to generate procedural WAV streams.");
+                var introMp3 = MainframeAudioSynth.LoadRoomIntroMp3(out string introTrack);
+                if (introMp3 != null && introMp3.Loop)
+                    throw new Exception($"Room intro MP3 '{introTrack}' should have Loop=false.");
+                if (introMp3 != null)
+                    GD.Print($"[SELF-TEST] Room intro MP3 verified: '{introTrack}' ({introMp3.GetLength():0.1}s, Loop={introMp3.Loop})");
 
                 GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 GetTree().Quit(0);

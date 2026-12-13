@@ -92,6 +92,7 @@ namespace BullPen.Devices
                 }
 
                 // 2. Check res://Audio/ inside project or exported .pck
+                // Note: In exported Godot PCKs, imported assets appear as "<name>.mp3.import" in DirAccess!
                 using var dir = DirAccess.Open("res://Audio");
                 if (dir != null)
                 {
@@ -99,24 +100,33 @@ namespace BullPen.Devices
                     string file = dir.GetNext();
                     while (!string.IsNullOrEmpty(file))
                     {
-                        if (!dir.CurrentIsDir() && file.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+                        if (!dir.CurrentIsDir())
                         {
-                            string resPath = "res://Audio/" + file;
-                            trackName = System.IO.Path.GetFileNameWithoutExtension(file);
-                            if (ResourceLoader.Exists(resPath))
+                            string baseName = file;
+                            if (baseName.EndsWith(".mp3.import", StringComparison.OrdinalIgnoreCase))
+                                baseName = baseName.Substring(0, baseName.Length - ".import".Length);
+                            else if (baseName.EndsWith(".mp3.remap", StringComparison.OrdinalIgnoreCase))
+                                baseName = baseName.Substring(0, baseName.Length - ".remap".Length);
+
+                            if (baseName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
                             {
-                                var loaded = ResourceLoader.Load<AudioStreamMP3>(resPath);
-                                if (loaded != null)
+                                string resPath = "res://Audio/" + baseName;
+                                trackName = System.IO.Path.GetFileNameWithoutExtension(baseName);
+                                if (ResourceLoader.Exists(resPath))
                                 {
-                                    loaded.Loop = false;
-                                    return loaded;
+                                    var loaded = ResourceLoader.Load<AudioStreamMP3>(resPath);
+                                    if (loaded != null)
+                                    {
+                                        loaded.Loop = false;
+                                        return loaded;
+                                    }
                                 }
-                            }
-                            if (FileAccess.FileExists(resPath))
-                            {
-                                byte[] bytes = FileAccess.GetFileAsBytes(resPath);
-                                if (bytes.Length > 128)
-                                    return new AudioStreamMP3 { Data = bytes, Loop = false };
+                                if (FileAccess.FileExists(resPath))
+                                {
+                                    byte[] bytes = FileAccess.GetFileAsBytes(resPath);
+                                    if (bytes.Length > 128)
+                                        return new AudioStreamMP3 { Data = bytes, Loop = false };
+                                }
                             }
                         }
                         file = dir.GetNext();
