@@ -7,7 +7,8 @@
 param(
     [string]$Version = "",
     [string]$GodotExe = "",
-    [switch]$SkipSelfTest
+    [switch]$SkipSelfTest,
+    [switch]$PublishGitHubRelease
 )
 
 $ErrorActionPreference = "Stop"
@@ -70,3 +71,9 @@ Write-Host " BullPen Publish Complete (v$Version)" -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
 Get-ChildItem -Path $ReleaseDir -File | Select-Object Name, @{N="SizeMB";E={[Math]::Round($_.Length/1MB, 2)}} | Format-Table -AutoSize
 Write-Host "Checksums written to: $SumFile" -ForegroundColor Cyan
+
+if ($PublishGitHubRelease) {
+    $GhScript = Join-Path $PSScriptRoot "Publish-GitHubRelease.ps1"
+    & $GhScript -Version $Version
+    if ($LASTEXITCODE -ne 0) { throw "GitHub release upload failed." }
+}
