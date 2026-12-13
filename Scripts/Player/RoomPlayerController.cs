@@ -64,6 +64,7 @@ namespace BullPen.Player
         {
             _roomManager = roomManager;
             Name = "RoomPlayerController";
+            PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
 
             var col = new CollisionShape3D
             {
@@ -332,9 +333,9 @@ namespace BullPen.Player
                 TeleportInFrontOf(node);
         }
 
-        public override void _PhysicsProcess(double delta)
+        public override void _Process(double delta)
         {
-            float dt = (float)delta;
+            float dt = Mathf.Min((float)delta, 0.05f);
 
             if (Is3DTerminalFocused)
             {
@@ -379,6 +380,13 @@ namespace BullPen.Player
 
             HandleGamepadLook(dt);
             HandleMovement(dt);
+        }
+
+        public override void _PhysicsProcess(double delta)
+        {
+            if (Is3DTerminalFocused || IsUiOpen)
+                return;
+
             UpdateCenterRaycast();
         }
 
@@ -457,14 +465,20 @@ namespace BullPen.Player
                     move = move.Normalized();
 
                 float spd = WalkSpeed * (sprint ? SprintMultiplier : 1f);
-                Vector3 vel = move * spd;
-                if (!IsOnFloor())
-                    vel.Y = Velocity.Y - 18f * dt;
-                else
-                    vel.Y = 0f;
-
-                Velocity = vel;
-                MoveAndSlide();
+                Vector3 remaining = move * spd * dt;
+                remaining.Y = 0f;
+                for (int iter = 0; iter < 3 && remaining.LengthSquared() > 0.000001f; iter++)
+                {
+                    var col = MoveAndCollide(remaining);
+                    if (col == null) break;
+                    Vector3 n = col.GetNormal();
+                    n.Y = 0f;
+                    if (n.LengthSquared() > 0.0001f)
+                        remaining = col.GetRemainder().Slide(n.Normalized());
+                    else
+                        break;
+                }
+                Position = new Vector3(Position.X, 0.05f, Position.Z);
                 ClampPositionInsideRoom(isFly: false);
             }
         }
