@@ -625,7 +625,7 @@ namespace BullPen.UI
                 {
                     nextText = _player.IsFlyMode
                         ? "Free Fly Mode: WASD + E/Q move • Hold Right-Mouse to look • Scroll wheel = speed • Tab = Walk • M = Room Setup • F12 = Exit"
-                        : "Walk Mode: WASD + Shift • Aim at Terminal/Printer/Switch + E to use • Esc releases cursor • M = Room Setup • F9 = Connections • F12 = Exit";
+                        : "Walk Mode: WASD + Shift • Aim + E/Click to use • Middle-Click / L+R / Esc releases cursor • M = Setup • F8 = Audio • F12 = Exit";
                 }
 
                 if (highlight != _lastBannerHighlight)

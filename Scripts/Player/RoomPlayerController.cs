@@ -211,6 +211,25 @@ namespace BullPen.Player
                 }
                 else
                 {
+                    // Middle-click (center wheel) toggles mouse cursor release/capture
+                    if (mb.Pressed && mb.ButtonIndex == MouseButton.Middle)
+                    {
+                        SetMouseCaptured(!_mouseCaptured);
+                        GetViewport().SetInputAsHandled();
+                        return;
+                    }
+
+                    // Clicking both Left + Right mouse buttons together releases the cursor cleanly
+                    if (mb.Pressed && _mouseCaptured &&
+                        (mb.ButtonIndex == MouseButton.Left || mb.ButtonIndex == MouseButton.Right) &&
+                        Input.IsMouseButtonPressed(MouseButton.Left) &&
+                        Input.IsMouseButtonPressed(MouseButton.Right))
+                    {
+                        SetMouseCaptured(false);
+                        GetViewport().SetInputAsHandled();
+                        return;
+                    }
+
                     if (mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                     {
                         if (_mouseCaptured && !string.IsNullOrEmpty(HoveredWallSwitchId))
