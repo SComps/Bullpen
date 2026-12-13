@@ -20,16 +20,30 @@ namespace BullPen.Player
     {
         public const float DefaultDeadzone = 0.16f;
 
+        private static ulong _lastPollMsec;
+        private static int _cachedDeviceId = -1;
+        private static bool _cachedConnected;
+
         public static bool TryGetPrimaryDevice(out int deviceId)
         {
-            var pads = Input.GetConnectedJoypads();
-            if (pads != null && pads.Count > 0)
+            ulong now = Time.GetTicksMsec();
+            if (now - _lastPollMsec >= 500 || _lastPollMsec == 0)
             {
-                deviceId = pads[0];
-                return true;
+                _lastPollMsec = now;
+                var pads = Input.GetConnectedJoypads();
+                if (pads != null && pads.Count > 0)
+                {
+                    _cachedDeviceId = pads[0];
+                    _cachedConnected = true;
+                }
+                else
+                {
+                    _cachedDeviceId = -1;
+                    _cachedConnected = false;
+                }
             }
-            deviceId = -1;
-            return false;
+            deviceId = _cachedDeviceId;
+            return _cachedConnected;
         }
 
         public static bool IsConnected => TryGetPrimaryDevice(out _);

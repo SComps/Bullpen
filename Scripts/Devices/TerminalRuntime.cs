@@ -24,7 +24,8 @@ namespace BullPen.Devices
         private int _lastRenderedVersion = -1;
         private bool _lastConnectedState;
         private bool _lastCursorVisible = true;
-        private double _cursorTimer;
+        private static int _sCursorPhaseSeed;
+        private double _cursorTimer = ((_sCursorPhaseSeed++) * 0.13) % 0.5;
         private double _animTime;
         private string _lastBannerKey = "";
         private Texture2D _boundTex;

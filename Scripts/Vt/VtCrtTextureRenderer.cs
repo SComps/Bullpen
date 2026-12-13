@@ -73,7 +73,6 @@ namespace BullPen.Vt
             ClearBuffer(BgDark);
 
             _image = Image.CreateFromData(_texW, _texH, false, Image.Format.Rgba8, _rgba);
-            _image.GenerateMipmaps();
             Texture = ImageTexture.CreateFromImage(_image);
         }
 
@@ -311,7 +310,6 @@ namespace BullPen.Vt
         {
             if (_image == null || Texture == null) return;
             _image.SetData(_texW, _texH, false, Image.Format.Rgba8, _rgba);
-            _image.GenerateMipmaps();
             Texture.Update(_image);
         }
 

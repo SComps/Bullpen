@@ -72,7 +72,6 @@ namespace j3270
             ClearBuffer();
 
             _image = Image.CreateFromData(_texW, _texH, false, Image.Format.Rgba8, _rgba);
-            _image.GenerateMipmaps();
             Texture = ImageTexture.CreateFromImage(_image);
         }
 
@@ -91,7 +90,6 @@ namespace j3270
         {
             if (_image == null || Texture == null) return;
             _image.SetData(_texW, _texH, false, Image.Format.Rgba8, _rgba);
-            _image.GenerateMipmaps();
             Texture.Update(_image);
         }
 

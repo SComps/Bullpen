@@ -94,6 +94,7 @@ namespace BullPen.Player
             _yaw = 0f; // Looking toward -Z (North)
             _pitch = -0.10f;
             ApplyLookRotation();
+            ResetPhysicsInterpolation();
         }
 
         public void SetFlyMode(bool fly)
@@ -104,6 +105,7 @@ namespace BullPen.Player
                 Position = new Vector3(Position.X, 3.0f, Position.Z);
                 _pitch = -0.45f;
                 ApplyLookRotation();
+                ResetPhysicsInterpolation();
             }
             else if (!fly)
             {
@@ -166,6 +168,7 @@ namespace BullPen.Player
 
             IsFlyMode = false;
             Position = new Vector3(tx, 0.05f, tz);
+            ResetPhysicsInterpolation();
 
             Vector2 toDev = new Vector2(device.Data.PosX - tx, device.Data.PosZ - tz);
             if (toDev.LengthSquared() > 0.0001f)

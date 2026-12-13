@@ -280,11 +280,11 @@ namespace BullPen.UI
             btnRow.AddThemeConstantOverride("separation", 12);
             vbox.AddChild(btnRow);
 
-            var cancelBtn = new Button { Text = "Cancel (Esc)", CustomMinimumSize = new Vector2(126, 32) };
+            var cancelBtn = new Button { Text = "Cancel (Esc / B)", CustomMinimumSize = new Vector2(142, 32) };
             cancelBtn.Pressed += CancelExit;
             btnRow.AddChild(cancelBtn);
 
-            var quitBtn = new Button { Text = "Exit Program", CustomMinimumSize = new Vector2(136, 32) };
+            var quitBtn = new Button { Text = "Exit Program (Enter / A)", CustomMinimumSize = new Vector2(178, 32) };
             quitBtn.AddThemeStyleboxOverride("normal", UiThemeFactory.MakeAccentButton(new Color(0.54f, 0.16f, 0.18f), new Color(0.88f, 0.36f, 0.38f)));
             quitBtn.AddThemeStyleboxOverride("hover", UiThemeFactory.MakeAccentButton(new Color(0.68f, 0.20f, 0.22f), new Color(0.98f, 0.48f, 0.48f)));
             quitBtn.Pressed += ConfirmExit;
@@ -578,6 +578,11 @@ namespace BullPen.UI
                         CancelExit();
                     else
                         RequestExit();
+                    GetViewport().SetInputAsHandled();
+                }
+                else if ((key.Keycode == Key.Enter || key.Keycode == Key.KpEnter) && _exitConfirmDialog != null && _exitConfirmDialog.Visible)
+                {
+                    ConfirmExit();
                     GetViewport().SetInputAsHandled();
                 }
                 else if (key.Keycode == Key.Escape && _exitConfirmDialog != null && _exitConfirmDialog.Visible)
