@@ -3,6 +3,7 @@
     Publishes the latest BullPen Windows & Linux release archives to GitHub Releases
     on SComps/Bullpen, removing all prior releases and old tags so only the most
     current release (V1.0.0-current) is retained.
+    Works out of the box using Git's configured credential helper (no gh CLI required).
 #>
 [CmdletBinding()]
 param(
@@ -35,46 +36,42 @@ foreach ($f in @($winZip, $linTgz, $shaTxt)) {
 }
 
 $relTitle = "BullPen $Tag (Build $Version)"
-$relNotes = "Current BullPen Computer Room build ($Version) — Windows x64 portable (.zip), Linux x64 portable (.tar.gz), and SHA-256 checksums."
+$relNotes = @"
+### BullPen Computer Room — Build $Version
 
-$ghCmd = Get-Command gh -ErrorAction SilentlyContinue
-if ($ghCmd) {
-    Write-Host "Using GitHub CLI ($($ghCmd.Source)) to replace prior releases on $Repo..." -ForegroundColor Cyan
+- **Windows x64 Portable**: ``BullPen-$Version-windows-x64.zip``
+- **Linux x64 Portable**: ``BullPen-$Version-linux-x64.tar.gz``
+- **Checksums**: ``SHA256SUMS.txt``
+"@
 
-    # Remove ALL prior GitHub releases (and their tags) so only the most current release remains
-    $existingTags = & gh release list --repo $Repo --limit 100 --json tagName -q '.[].tagName'
-    foreach ($oldTag in $existingTags) {
-        if (-not [string]::IsNullOrWhiteSpace($oldTag)) {
-            Write-Host "Removing prior GitHub release '$oldTag'..." -ForegroundColor Yellow
-            & gh release delete $oldTag --repo $Repo --yes --cleanup-tag
-        }
-    }
+function Get-GitHubToken {
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) { return $env:GITHUB_TOKEN.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { return $env:GH_TOKEN.Trim() }
 
-    # Point tag to current HEAD and push
-    Push-Location $ProjectRoot
+    $tmp = [System.IO.Path]::GetTempFileName()
     try {
-        & git tag -f $Tag
-        & git push -f origin $Tag
+        [System.IO.File]::WriteAllText($tmp, "protocol=https`nhost=github.com`n`n", (New-Object System.Text.UTF8Encoding($false)))
+        $prevGcm = $env:GCM_INTERACTIVE
+        $env:GCM_INTERACTIVE = "never"
+        try {
+            $out = & cmd.exe /c "git credential fill < `"$tmp`"" 2>$null
+        } finally {
+            $env:GCM_INTERACTIVE = $prevGcm
+        }
+        foreach ($line in $out) {
+            if ($line -match '^password=(.+)$') {
+                return $Matches[1].Trim()
+            }
+        }
     } finally {
-        Pop-Location
+        if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
     }
-
-    Write-Host "Creating GitHub release '$Tag' (Build $Version) and uploading archives..." -ForegroundColor Green
-    & gh release create $Tag $winZip $linTgz $shaTxt `
-        --repo $Repo `
-        --title $relTitle `
-        --notes $relNotes `
-        --latest
-    if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
-
-    Write-Host "[OK] Published $Tag (Build $Version) to https://github.com/$Repo/releases/tag/$Tag" -ForegroundColor Green
-    exit 0
+    return ""
 }
 
-$token = $env:GITHUB_TOKEN
-if ([string]::IsNullOrWhiteSpace($token)) { $token = $env:GH_TOKEN }
+$token = Get-GitHubToken
 if ([string]::IsNullOrWhiteSpace($token)) {
-    throw "Neither GitHub CLI ('gh') nor GITHUB_TOKEN/GH_TOKEN environment variable is available. Install GitHub CLI ('winget install GitHub.cli' then 'gh auth login') or set GITHUB_TOKEN."
+    throw "Could not obtain GitHub credentials from environment or 'git credential fill'."
 }
 
 $headers = @{
@@ -84,7 +81,9 @@ $headers = @{
     "X-GitHub-Api-Version" = "2022-11-28"
 }
 
-# 1. Remove ALL prior GitHub releases and their remote tags
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# 1. Remove ALL prior GitHub releases and their remote tags so only the most current release remains
 $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100" -Headers $headers -Method Get
 foreach ($rel in $existing) {
     Write-Host "Deleting prior GitHub release '$($rel.tag_name)' (id=$($rel.id))..." -ForegroundColor Yellow
@@ -94,7 +93,7 @@ foreach ($rel in $existing) {
     } catch { }
 }
 
-# 2. Push fresh tag to HEAD
+# 2. Tag current HEAD and force-push tag
 Push-Location $ProjectRoot
 try {
     & git tag -f $Tag
@@ -103,7 +102,7 @@ try {
     Pop-Location
 }
 
-# 3. Create new release and upload latest archives
+# 3. Create fresh release and upload latest archives
 $body = @{
     tag_name         = $Tag
     target_commitish = "main"
@@ -114,6 +113,7 @@ $body = @{
     make_latest      = "true"
 } | ConvertTo-Json
 
+Write-Host "Creating GitHub release '$Tag' (Build $Version)..." -ForegroundColor Cyan
 $created = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases" -Headers $headers -Method Post -Body $body -ContentType "application/json"
 $uploadBase = ($created.upload_url -replace '\{\?.*\}$', '')
 
@@ -131,4 +131,4 @@ foreach ($u in $uploads) {
     Write-Host "[OK] Uploaded $($res.name) ($([math]::Round($res.size / 1MB, 2)) MB)" -ForegroundColor Green
 }
 
-Write-Host "[OK] Published $Tag (Build $Version) to $($created.html_url)" -ForegroundColor Green
+Write-Host "[OK] Published $Tag (Build $Version) -> $($created.html_url)" -ForegroundColor Green
