@@ -82,6 +82,22 @@ if (-not (Test-Path $pckFile)) { throw "Expected pack file not found: $pckFile" 
 $dataDirs = Get-ChildItem -Path $BuildDir -Directory -Filter "data_*"
 if ($dataDirs.Count -eq 0) { throw "Expected Godot .NET data_* directory not found in $BuildDir (ensure BullPen.sln exists)." }
 
+# Create portable Audio folder with any bundled MP3s so users can easily swap or add tracks
+$audioOutDir = Join-Path $BuildDir "Audio"
+New-Item -ItemType Directory -Force -Path $audioOutDir | Out-Null
+$audioSrcDir = Join-Path $ProjectRoot "Audio"
+if (Test-Path $audioSrcDir) {
+    Get-ChildItem -Path $audioSrcDir -Filter "*.mp3" -File | Copy-Item -Destination $audioOutDir -Force
+}
+$audioReadme = @"
+BullPen Room Intro Audio
+========================
+Place any .mp3 file in this Audio folder to have it play once when entering the room.
+Press F8 (or click Play/Stop Audio in the top HUD bar) to stop or replay anytime.
+Toggle "Auto start audio" under Graphics & Audio (F10).
+"@
+[System.IO.File]::WriteAllText((Join-Path $audioOutDir "README.txt"), $audioReadme, [System.Text.UTF8Encoding]::new($false))
+
 # Write launch README inside build folder
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Windows x64
@@ -94,8 +110,10 @@ Controls:
   E / Click     : Open Terminal or Printer session while aiming at it
   Tab           : Toggle Walk / Free-Fly Inspection Camera
   M             : Open Room & Placement Designer (Tab 1)
+  F8            : Play / Stop Room Intro Audio (from Audio\ folder)
   F9            : Open TCP/IP Connections Manager (Tab 2)
-  F10           : Open Display & Graphics Settings (Tab 3)
+  F10           : Open Display, Graphics & Audio Settings (Tab 3)
+  F12           : Exit BullPen
 "@
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "README.txt"), $readmeTxt, [System.Text.UTF8Encoding]::new($false))
 

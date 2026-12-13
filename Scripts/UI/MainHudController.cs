@@ -292,25 +292,38 @@ namespace BullPen.UI
             _introAudioPlayer.Finished += UpdateAudioButton;
             AddChild(_introAudioPlayer);
 
-            _introAudioStream = MainframeAudioSynth.LoadRoomIntroMp3(out _introTrackName);
-            if (_introAudioStream != null)
+            if (MainBootstrap.IsSelfTestMode)
             {
-                _introAudioPlayer.Stream = _introAudioStream;
-                SyncIntroAudioVolume();
-                if (!MainBootstrap.IsSelfTestMode && _gfxMgr.Current.AutoStartAudio && !_gfxMgr.Current.AudioMuted)
+                UpdateAudioButton();
+                return;
+            }
+
+            // Load the MP3 asynchronously on a background thread so startup & GUI never stall
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                var stream = MainframeAudioSynth.LoadRoomIntroMp3(out string name);
+                return (stream, name);
+            }).ContinueWith(t =>
+            {
+                if (t.IsFaulted || t.IsCanceled) return;
+                var (stream, name) = t.Result;
+                Callable.From(() =>
                 {
-                    Callable.From(() =>
+                    if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+                    _introAudioStream = stream;
+                    _introTrackName = name ?? "";
+                    if (_introAudioStream != null)
                     {
-                        if (!GodotObject.IsInstanceValid(_introAudioPlayer)) return;
+                        _introAudioPlayer.Stream = _introAudioStream;
+                        SyncIntroAudioVolume();
                         if (_gfxMgr.Current.AutoStartAudio && !_gfxMgr.Current.AudioMuted && !_introAudioPlayer.Playing)
                         {
-                            SyncIntroAudioVolume();
                             _introAudioPlayer.Play();
-                            UpdateAudioButton();
                         }
-                    }).CallDeferred();
-                }
-            }
+                    }
+                    UpdateAudioButton();
+                }).CallDeferred();
+            });
             UpdateAudioButton();
         }
 

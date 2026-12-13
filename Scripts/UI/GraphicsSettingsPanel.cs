@@ -307,7 +307,7 @@ namespace BullPen.UI
             audioBox.AddChild(toggleRow);
 
             _audioMutedCheck = new CheckBox { Text = "Mute All Audio" };
-            _audioMutedCheck.Toggled += on => { if (!_syncing) { _draft.AudioMuted = on; ApplyDraftLive(true); } };
+            _audioMutedCheck.Toggled += on => { if (!_syncing) { _draft.AudioMuted = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_audioMutedCheck);
 
             _autoStartAudioCheck = new CheckBox
@@ -315,7 +315,7 @@ namespace BullPen.UI
                 Text = "Auto start audio",
                 TooltipText = "Automatically play the room intro MP3 from the Audio folder once when entering the room (toggle anytime with F8)"
             };
-            _autoStartAudioCheck.Toggled += on => { if (!_syncing) { _draft.AutoStartAudio = on; ApplyDraftLive(true); } };
+            _autoStartAudioCheck.Toggled += on => { if (!_syncing) { _draft.AutoStartAudio = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_autoStartAudioCheck);
 
             _printerSoundsCheck = new CheckBox
@@ -323,7 +323,7 @@ namespace BullPen.UI
                 Text = "Printer Sounds (1403 / 3211 / 3287 / Proprinter)",
                 TooltipText = "Enable realistic chain-printer and dot-matrix line impact sounds while printers are active"
             };
-            _printerSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePrinterSounds = on; ApplyDraftLive(true); } };
+            _printerSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePrinterSounds = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_printerSoundsCheck);
 
             _keyboardSoundsCheck = new CheckBox
@@ -331,7 +331,7 @@ namespace BullPen.UI
                 Text = "Keyboard Keystroke Clicks (Beam-Spring & Model M)",
                 TooltipText = "Enable mechanical beam-spring and Model M buckling-spring keystroke clicks on terminals"
             };
-            _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyDraftLive(true); } };
+            _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_keyboardSoundsCheck);
 
             var audioGrid = new GridContainer { Columns = 2 };
@@ -346,8 +346,9 @@ namespace BullPen.UI
             _masterVolSlider.ValueChanged += v =>
             {
                 _masterVolVal.Text = $"{v * 100:0}%";
-                if (!_syncing) { _draft.AudioMasterVolume = (float)v; ApplyDraftLive(true); }
+                if (!_syncing) { _draft.AudioMasterVolume = (float)v; ApplyAudioOnly(false); }
             };
+            _masterVolSlider.DragEnded += _ => { if (!_syncing) ApplyAudioOnly(true); };
             masterRow.AddChild(_masterVolSlider);
             masterRow.AddChild(_masterVolVal);
             audioGrid.AddChild(masterRow);
@@ -359,8 +360,9 @@ namespace BullPen.UI
             _printerVolSlider.ValueChanged += v =>
             {
                 _printerVolVal.Text = $"{v * 100:0}%";
-                if (!_syncing) { _draft.AudioPrintersVolume = (float)v; ApplyDraftLive(true); }
+                if (!_syncing) { _draft.AudioPrintersVolume = (float)v; ApplyAudioOnly(false); }
             };
+            _printerVolSlider.DragEnded += _ => { if (!_syncing) ApplyAudioOnly(true); };
             prtVolRow.AddChild(_printerVolSlider);
             prtVolRow.AddChild(_printerVolVal);
             audioGrid.AddChild(prtVolRow);
@@ -372,8 +374,9 @@ namespace BullPen.UI
             _kbdVolSlider.ValueChanged += v =>
             {
                 _kbdVolVal.Text = $"{v * 100:0}%";
-                if (!_syncing) { _draft.AudioKeyboardVolume = (float)v; ApplyDraftLive(true); }
+                if (!_syncing) { _draft.AudioKeyboardVolume = (float)v; ApplyAudioOnly(false); }
             };
+            _kbdVolSlider.DragEnded += _ => { if (!_syncing) ApplyAudioOnly(true); };
             kbdVolRow.AddChild(_kbdVolSlider);
             kbdVolRow.AddChild(_kbdVolVal);
             audioGrid.AddChild(kbdVolRow);
@@ -390,8 +393,9 @@ namespace BullPen.UI
             _maxPrintSecSlider.ValueChanged += v =>
             {
                 _maxPrintSecVal.Text = $"{v:0}s";
-                if (!_syncing) { _draft.MaxPrinterSoundSeconds = (float)v; ApplyDraftLive(true); }
+                if (!_syncing) { _draft.MaxPrinterSoundSeconds = (float)v; ApplyAudioOnly(false); }
             };
+            _maxPrintSecSlider.DragEnded += _ => { if (!_syncing) ApplyAudioOnly(true); };
             capRow.AddChild(_maxPrintSecSlider);
             capRow.AddChild(_maxPrintSecVal);
             audioGrid.AddChild(capRow);
@@ -455,6 +459,22 @@ namespace BullPen.UI
             _mgr.Apply(_draft, GetViewport(), _arch?.RoomEnvironment, _player?.Camera, _arch?.ShadowKeyLights, saveToDisk: save);
             if (save && _savedMsg != null)
                 _savedMsg.Text = "Applied & saved.";
+        }
+
+        private void ApplyAudioOnly(bool save)
+        {
+            _mgr.Current.AudioMuted = _draft.AudioMuted;
+            _mgr.Current.AutoStartAudio = _draft.AutoStartAudio;
+            _mgr.Current.EnablePrinterSounds = _draft.EnablePrinterSounds;
+            _mgr.Current.EnableKeyboardSounds = _draft.EnableKeyboardSounds;
+            _mgr.Current.AudioMasterVolume = _draft.AudioMasterVolume;
+            _mgr.Current.AudioPrintersVolume = _draft.AudioPrintersVolume;
+            _mgr.Current.AudioKeyboardVolume = _draft.AudioKeyboardVolume;
+            _mgr.Current.MaxPrinterSoundSeconds = _draft.MaxPrinterSoundSeconds;
+            BullPen.Devices.RoomAudioMix.ApplyFrom(_mgr.Current);
+            _mgr.NotifyAudioChanged(save);
+            if (save && _savedMsg != null)
+                _savedMsg.Text = "Audio settings saved.";
         }
 
         private void SyncPresetDropdown()

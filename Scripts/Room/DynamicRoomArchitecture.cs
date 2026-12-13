@@ -93,7 +93,7 @@ namespace BullPen.Room
             _matAluminum = p.Aluminum;
             _matGlass = DeviceMaterialPalette.MakeTransparent(new Color(0.45f, 0.68f, 0.82f, 0.24f), 0.92f);
             _matTroffer = DeviceMaterialPalette.MakeEmissive(new Color(0.95f, 0.93f, 0.88f), new Color(0.95f, 0.92f, 0.86f), 0.95f);
-            _matExitSign = DeviceMaterialPalette.MakeLit(Colors.White, exitTex, 0.1f, 0.5f, emissive: true, emEnergy: 1.15f, doubleSided: true);
+            _matExitSign = DeviceMaterialPalette.MakeLit(Colors.White, exitTex, 0.05f, 0.65f, emissive: true, emEnergy: 0.72f, doubleSided: true);
             _matHallWalnut = DeviceMaterialPalette.MakeLit(new Color(0.30f, 0.20f, 0.13f), null, 0.06f, 0.34f);
             _matHallCarpet = DeviceMaterialPalette.MakeLit(new Color(0.20f, 0.22f, 0.21f), null, 0.0f, 0.08f);
             _matLed = p.Led;

@@ -76,8 +76,12 @@ namespace BullPen.Devices
             trackName = "";
             try
             {
-                // 1. Check external Audio/ folder next to executable (portable user override)
+                // 1. Check external Audio/ folder next to executable (ensure directory exists so users can drop MP3s in)
                 string extDir = System.IO.Path.Combine(ProfileManager.BaseExecutableDirectory, "Audio");
+                if (!System.IO.Directory.Exists(extDir))
+                {
+                    try { System.IO.Directory.CreateDirectory(extDir); } catch { }
+                }
                 if (System.IO.Directory.Exists(extDir))
                 {
                     foreach (string full in System.IO.Directory.GetFiles(extDir, "*.mp3"))

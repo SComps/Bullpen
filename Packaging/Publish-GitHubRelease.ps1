@@ -127,7 +127,17 @@ foreach ($u in $uploads) {
     $fname = [System.IO.Path]::GetFileName($u.Path)
     $uri = "${uploadBase}?name=$([System.Uri]::EscapeDataString($fname))"
     Write-Host "Uploading $fname..." -ForegroundColor Cyan
-    $res = Invoke-RestMethod -Uri $uri -Headers $headers -Method Post -InFile $u.Path -ContentType $u.ContentType
+    $res = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            $res = Invoke-RestMethod -Uri $uri -Headers $headers -Method Post -InFile $u.Path -ContentType $u.ContentType -TimeoutSec 300
+            break
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Write-Host "Upload attempt $attempt failed for $fname ($($_.Exception.Message)); retrying in 3s..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 3
+        }
+    }
     Write-Host "[OK] Uploaded $($res.name) ($([math]::Round($res.size / 1MB, 2)) MB)" -ForegroundColor Green
 }
 

@@ -281,6 +281,15 @@ namespace BullPen.Core
             SettingsApplied?.Invoke(Current);
         }
 
+        public void NotifyAudioChanged(bool saveToDisk)
+        {
+            ClampValues(Current);
+            BullPen.Devices.RoomAudioMix.ApplyFrom(Current);
+            if (saveToDisk)
+                SaveToDisk();
+            SettingsApplied?.Invoke(Current);
+        }
+
         private static void ClampValues(GraphicsSettingsData s)
         {
             s.DisplayMode = Mathf.Clamp(s.DisplayMode, 0, 2);

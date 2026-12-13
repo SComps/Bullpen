@@ -174,6 +174,7 @@ namespace BullPen.Devices
                 {
                     mat.EmissionEnabled = true;
                     mat.Emission = Colors.White;
+                    mat.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
                     mat.EmissionTexture = tex;
                     mat.EmissionEnergyMultiplier = emEnergy;
                 }

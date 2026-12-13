@@ -137,6 +137,22 @@ echo "Uninstalled BullPen Computer Room."
 '@
 Write-LfFile -Path (Join-Path $BuildDir "uninstall.sh") -Text $uninstallSh
 
+# Create portable Audio folder with any bundled MP3s so users can easily swap or add tracks
+$audioOutDir = Join-Path $BuildDir "Audio"
+New-Item -ItemType Directory -Force -Path $audioOutDir | Out-Null
+$audioSrcDir = Join-Path $ProjectRoot "Audio"
+if (Test-Path $audioSrcDir) {
+    Get-ChildItem -Path $audioSrcDir -Filter "*.mp3" -File | Copy-Item -Destination $audioOutDir -Force
+}
+$audioReadme = @"
+BullPen Room Intro Audio
+========================
+Place any .mp3 file in this Audio folder to have it play once when entering the room.
+Press F8 (or click Play/Stop Audio in the top HUD bar) to stop or replay anytime.
+Toggle "Auto start audio" under Graphics & Audio (F10).
+"@
+Write-LfFile -Path (Join-Path $audioOutDir "README.txt") -Text $audioReadme
+
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Linux x64
 =============================================
