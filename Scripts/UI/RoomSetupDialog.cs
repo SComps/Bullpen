@@ -81,6 +81,7 @@ namespace BullPen.UI
         private GraphicsSettingsPanel _gfxPanel;
 
         private bool _syncingUi;
+        private bool _committingConnRow;
         private double _padTriggerRepeatUntil;
 
         public int ActiveTabIndex => _tabs != null ? _tabs.CurrentTab : 0;
@@ -1026,10 +1027,19 @@ namespace BullPen.UI
                 string devId = rec.Id;
                 void CommitRow()
                 {
+                    if (_syncingUi) return;
                     string extra = entry.Category == DeviceCategory.Terminal
                         ? TerminalModelKeys[Mathf.Clamp(extraOpt.Selected, 0, TerminalModelKeys.Length - 1)]
                         : (extraOpt.Selected == 1 ? "Tn3270E" : "RawTcp");
-                    _roomManager.UpdateDeviceConnection(devId, hostEdit.Text, (int)portSpin.Value, luEdit.Text, extra, autoChk.ButtonPressed);
+                    _committingConnRow = true;
+                    try
+                    {
+                        _roomManager.UpdateDeviceConnection(devId, hostEdit.Text, (int)portSpin.Value, luEdit.Text, extra, autoChk.ButtonPressed);
+                    }
+                    finally
+                    {
+                        _committingConnRow = false;
+                    }
                 }
 
                 hostEdit.TextChanged += _ => CommitRow();
@@ -1215,7 +1225,7 @@ namespace BullPen.UI
             _syncingUi = false;
 
             RefreshInspector();
-            if (_tabs != null && _tabs.CurrentTab == 1)
+            if (_tabs != null && _tabs.CurrentTab == 1 && !_committingConnRow)
                 RebuildConnectionsRows();
         }
 
