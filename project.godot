@@ -1,0 +1,41 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="BullPen Computer Room"
+config/version="1.0.0.002"
+run/main_scene="res://Scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/icon="res://Assets/Textures/bullpen_icon.png"
+boot_splash/bg_color=Color(0.051, 0.082, 0.133, 1)
+boot_splash/image="res://Assets/Textures/bullpen_splash.png"
+boot_splash/show_image=true
+boot_splash/fullsize=false
+boot_splash/use_filter=true
+boot_splash/minimum_display_time=400
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/dpi/allow_hidpi=true
+
+[dotnet]
+
+project/assembly_name="BullPen"
+
+[rendering]
+
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/positional_shadow/atlas_size=4096
+anti_aliasing/quality/msaa_3d=2

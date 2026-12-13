@@ -1,0 +1,12 @@
+.godot/
+..godot/
+.bob/
+Builds/
+Releases/
+UserData/
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.log
