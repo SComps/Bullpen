@@ -641,6 +641,7 @@ namespace BullPen.UI
                 if (key.CtrlPressed && !key.AltPressed && key.Keycode >= Key.A && key.Keycode <= Key.Z)
                 {
                     Tty.SendControlByte((byte)(1 + (key.Keycode - Key.A)));
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
                     return;
                 }
@@ -648,24 +649,28 @@ namespace BullPen.UI
                 if (key.Keycode == Key.Enter || key.Keycode == Key.KpEnter)
                 {
                     Tty.SendEnter();
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
                     return;
                 }
                 if (key.Keycode == Key.Backspace)
                 {
                     Tty.SendBackspace();
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
                     return;
                 }
                 if (key.Keycode == Key.Tab)
                 {
                     Tty.SendControlByte(0x09);
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
                     return;
                 }
                 if (!key.CtrlPressed && !key.AltPressed && key.Unicode >= 32 && key.Unicode <= 126)
                 {
                     Tty.TypeChar((char)key.Unicode);
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
                 }
             }

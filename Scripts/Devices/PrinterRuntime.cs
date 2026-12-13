@@ -59,6 +59,17 @@ namespace BullPen.Devices
         private bool _headSweepRight = true;
         private double _animTime;
         private int _lastLedState = -1;
+
+        // Authentic per-line printer sound cadence & per-job duration cap (ported from ComputerRoom)
+        private const double PrintJobIdleResetSeconds = 2.5;
+        private int _queuedLinesToPrint;
+        private double _lineStepCooldown;
+        private double _continuousPrintEffectElapsed;
+        private double _lastPrintDataReceivedTime = -999.0;
+        private bool _printEffectCappedForJob;
+        private AudioStreamPlayer3D _printAudioA;
+        private AudioStreamPlayer3D _printAudioB;
+        private bool _useAudioB;
         private static byte[] _plexMonoBytes;
         private static byte[] _dotWriterBytes;
         private static bool _fontsLoaded;
@@ -113,6 +124,78 @@ namespace BullPen.Devices
                 };
                 _readyLed.MaterialOverride = _ledMat;
             }
+
+            if (!MainBootstrap.IsSelfTestMode)
+            {
+                _printAudioA = CreateSpatialPrinterPlayer(visualRoot, "PrintAudioA");
+                _printAudioB = CreateSpatialPrinterPlayer(visualRoot, "PrintAudioB");
+            }
+        }
+
+        private static AudioStreamPlayer3D CreateSpatialPrinterPlayer(Node3D parent, string name)
+        {
+            var existing = parent.FindChild(name, recursive: false, owned: false) as AudioStreamPlayer3D;
+            if (existing != null) return existing;
+            var p = new AudioStreamPlayer3D
+            {
+                Name = name,
+                Position = new Vector3(0f, 0.95f, 0f),
+                UnitSize = 2.2f,
+                MaxDistance = 12.0f,
+                AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance
+            };
+            parent.AddChild(p);
+            return p;
+        }
+
+        private float GetAuthenticLinesPerSecond()
+        {
+            if (_boundEntry == null) return 17.5f;
+            return _boundEntry.ModelType switch
+            {
+                DeviceModelType.Printer3287 => 1.75f,         // 120 CPS 7-wire matrix (~570ms/line)
+                DeviceModelType.PrinterProprinterXl => 3.8f,  // 200 CPS 9-pin draft (~260ms/line)
+                DeviceModelType.Printer3211 => 26.0f,         // 2,000 LPM train printer (~38ms/line)
+                _ => 17.5f                                    // IBM 1403-N1 1,100 LPM chain (~57ms/line)
+            };
+        }
+
+        private AudioStreamWav GetLineSoundClip()
+        {
+            if (_boundEntry == null) return MainframeAudioSynth.Printer1403Line;
+            return _boundEntry.ModelType switch
+            {
+                DeviceModelType.Printer3287 => MainframeAudioSynth.Printer3287Line,
+                DeviceModelType.PrinterProprinterXl => MainframeAudioSynth.PrinterProprinterLine,
+                _ => MainframeAudioSynth.Printer1403Line
+            };
+        }
+
+        private void EnqueueLinesToPrint(int lines)
+        {
+            if (lines <= 0) return;
+
+            if ((_animTime - _lastPrintDataReceivedTime) >= PrintJobIdleResetSeconds &&
+                _queuedLinesToPrint == 0 && _printAnimTimer <= 0.0)
+            {
+                _continuousPrintEffectElapsed = 0.0;
+                _printEffectCappedForJob = false;
+            }
+            _lastPrintDataReceivedTime = _animTime;
+
+            if (_printEffectCappedForJob)
+                return;
+
+            double maxSec = RoomAudioMix.MaxPrinterSoundSeconds;
+            double remainingSec = Math.Max(0.0, maxSec - _continuousPrintEffectElapsed);
+            int maxLinesForBudget = (int)Math.Floor(remainingSec * GetAuthenticLinesPerSecond());
+            if (maxLinesForBudget <= 0)
+            {
+                _printEffectCappedForJob = true;
+                return;
+            }
+
+            _queuedLinesToPrint = Math.Min(maxLinesForBudget, _queuedLinesToPrint + lines);
         }
 
         public async Task<bool> ConnectAsync(PlacedDeviceRecord rec)
@@ -562,7 +645,62 @@ namespace BullPen.Devices
                 FlushPendingPdfJob();
 
             if (newLines > 0)
-                _printAnimTimer = Math.Min(4.0, _printAnimTimer + newLines * 0.08);
+                EnqueueLinesToPrint(newLines);
+
+            // Cap continuous printer sound & animation per job (data & PDF capture continue unaffected)
+            double maxSec = RoomAudioMix.MaxPrinterSoundSeconds;
+            if (_queuedLinesToPrint > 0 || _printAnimTimer > 0.0)
+            {
+                _continuousPrintEffectElapsed += delta;
+                if (_continuousPrintEffectElapsed >= maxSec)
+                {
+                    _printEffectCappedForJob = true;
+                    _queuedLinesToPrint = 0;
+                    _printAnimTimer = 0.0;
+                    _lineStepCooldown = 0.0;
+                }
+            }
+            else if ((_animTime - _lastPrintDataReceivedTime) >= PrintJobIdleResetSeconds)
+            {
+                _continuousPrintEffectElapsed = 0.0;
+                _printEffectCappedForJob = false;
+            }
+
+            // One crisp impact/carriage pass sound per queued line at authentic printer speed
+            double lineInterval = 1.0 / GetAuthenticLinesPerSecond();
+            if (_lineStepCooldown > 0.0)
+                _lineStepCooldown -= delta;
+
+            float printerGain = RoomAudioMix.EffectivePrinterGain;
+            if (printerGain <= 0.001f)
+            {
+                if (_printAudioA != null && GodotObject.IsInstanceValid(_printAudioA) && _printAudioA.Playing) _printAudioA.Stop();
+                if (_printAudioB != null && GodotObject.IsInstanceValid(_printAudioB) && _printAudioB.Playing) _printAudioB.Stop();
+            }
+
+            if (_queuedLinesToPrint > 0 && _lineStepCooldown <= 0.0)
+            {
+                _queuedLinesToPrint--;
+                _lineStepCooldown = lineInterval;
+                _printAnimTimer = Math.Max(_printAnimTimer, lineInterval + 0.04);
+
+                if (!MainBootstrap.IsSelfTestMode && printerGain > 0.001f)
+                {
+                    var player = _useAudioB ? _printAudioB : _printAudioA;
+                    _useAudioB = !_useAudioB;
+                    if (player != null && GodotObject.IsInstanceValid(player) && player.IsInsideTree())
+                    {
+                        var clip = GetLineSoundClip();
+                        float baseVol = IsDotMatrixPrinter ? 0.42f : 0.32f;
+                        player.Stream = clip;
+                        player.VolumeDb = MainframeAudioSynth.LinearToDbSafe(baseVol * printerGain);
+                        player.PitchScale = IsDotMatrixPrinter
+                            ? MainframeAudioSynth.RandomRange(0.94f, 1.06f)
+                            : MainframeAudioSynth.RandomRange(0.97f, 1.03f);
+                        player.Play();
+                    }
+                }
+            }
 
             if (_printAnimTimer > 0.0)
                 _printAnimTimer = Math.Max(0.0, _printAnimTimer - delta);

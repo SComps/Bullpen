@@ -211,6 +211,7 @@ namespace BullPen.Player
                     {
                         if (_mouseCaptured && !string.IsNullOrEmpty(HoveredWallSwitchId))
                         {
+                            BullPen.Devices.MainframeAudioSynth.PlayLightSwitchClick(this);
                             WallSwitchInteractRequested?.Invoke(HoveredWallSwitchId);
                             GetViewport().SetInputAsHandled();
                             return;
@@ -267,6 +268,7 @@ namespace BullPen.Player
                 }
                 else if (key.Keycode == Key.E && !IsFlyMode && !string.IsNullOrEmpty(HoveredWallSwitchId))
                 {
+                    BullPen.Devices.MainframeAudioSynth.PlayLightSwitchClick(this);
                     WallSwitchInteractRequested?.Invoke(HoveredWallSwitchId);
                     GetViewport().SetInputAsHandled();
                 }

@@ -576,7 +576,10 @@ namespace BullPen.UI
                 if (focus is LineEdit || focus is TextEdit) return;
 
                 if (HandleVtKeyEvent(Session, key))
+                {
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
+                }
             }
         }
 

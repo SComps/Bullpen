@@ -33,6 +33,15 @@ namespace BullPen.Core
         public float CameraFov { get; set; } = 72.0f;
         public bool ShowFpsCounter { get; set; } = true;
 
+        // Hardware Audio & Sound Effects (printers & beam-spring / Model M keyboards)
+        public bool AudioMuted { get; set; } = false;
+        public bool EnablePrinterSounds { get; set; } = true;
+        public bool EnableKeyboardSounds { get; set; } = true;
+        public float AudioMasterVolume { get; set; } = 1.0f;
+        public float AudioPrintersVolume { get; set; } = 0.75f;
+        public float AudioKeyboardVolume { get; set; } = 0.70f;
+        public float MaxPrinterSoundSeconds { get; set; } = 30.0f;
+
         public void ApplyPreset(string presetName)
         {
             QualityPreset = presetName;
@@ -262,6 +271,9 @@ namespace BullPen.Core
                 camera.Fov = settings.CameraFov;
             }
 
+            // 6. Live Hardware Audio Mix
+            BullPen.Devices.RoomAudioMix.ApplyFrom(Current);
+
             if (saveToDisk)
                 SaveToDisk();
 
@@ -282,6 +294,10 @@ namespace BullPen.Core
             s.ShadowQuality = Mathf.Clamp(s.ShadowQuality, 0, 3);
             s.AmbientBrightness = Mathf.Clamp(s.AmbientBrightness, 0.60f, 1.60f);
             s.CameraFov = Mathf.Clamp(s.CameraFov, 55f, 105f);
+            s.AudioMasterVolume = Mathf.Clamp(s.AudioMasterVolume, 0f, 1f);
+            s.AudioPrintersVolume = Mathf.Clamp(s.AudioPrintersVolume, 0f, 1f);
+            s.AudioKeyboardVolume = Mathf.Clamp(s.AudioKeyboardVolume, 0f, 1f);
+            s.MaxPrinterSoundSeconds = Mathf.Clamp(s.MaxPrinterSoundSeconds, 5f, 120f);
         }
     }
 }

@@ -624,16 +624,19 @@ namespace BullPen.UI
                     case Key.Enter:
                     case Key.KpEnter:
                         _kp.ReleaseCard();
+                        MainframeAudioSynth.PlayKeyClick(this, DeviceModelType.Keypunch029);
                         RefreshAll();
                         GetViewport().SetInputAsHandled();
                         return;
                     case Key.Backspace:
                         _kp.Backspace();
+                        MainframeAudioSynth.PlayKeyClick(this, DeviceModelType.Keypunch029);
                         RefreshAll();
                         GetViewport().SetInputAsHandled();
                         return;
                     case Key.Tab:
                         _kp.SkipField();
+                        MainframeAudioSynth.PlayKeyClick(this, DeviceModelType.Keypunch029);
                         RefreshAll();
                         GetViewport().SetInputAsHandled();
                         return;
@@ -662,6 +665,7 @@ namespace BullPen.UI
                 if (!key.CtrlPressed && !key.AltPressed && key.Unicode >= 32 && key.Unicode <= 126)
                 {
                     _kp.TypeChar((char)key.Unicode);
+                    MainframeAudioSynth.PlayKeyClick(this, DeviceModelType.Keypunch029);
                     RefreshAll();
                     GetViewport().SetInputAsHandled();
                 }

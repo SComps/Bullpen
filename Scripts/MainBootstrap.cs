@@ -230,11 +230,21 @@ namespace BullPen
                 if (roundTrip == null || roundTrip.Devices.Count != _roomManager.Layout.Devices.Count)
                     throw new Exception("Layout JSON round-trip failed.");
 
-                // 9. Graphics settings apply
+                // 9. Graphics & Audio settings apply + procedural audio synthesizer verification
                 var gfx = new GraphicsSettingsData();
                 gfx.ApplyPreset("Medium");
                 gfx.UiScale = 1.25f;
+                gfx.EnablePrinterSounds = false;
+                gfx.MaxPrinterSoundSeconds = 15.0f;
                 _gfxMgr.Apply(gfx, GetViewport(), _arch.RoomEnvironment, _player.Camera, _arch.ShadowKeyLights, saveToDisk: false);
+                if (RoomAudioMix.EffectivePrinterGain > 0.001f || Mathf.Abs(RoomAudioMix.MaxPrinterSoundSeconds - 15.0f) > 0.01f)
+                    throw new Exception("RoomAudioMix did not reflect GraphicsSettingsData toggles/cap.");
+                if (MainframeAudioSynth.Printer1403Line.Data.Length < 1000 ||
+                    MainframeAudioSynth.Printer3287Line.Data.Length < 1000 ||
+                    MainframeAudioSynth.PrinterProprinterLine.Data.Length < 1000 ||
+                    MainframeAudioSynth.BeamSpringKeyClick.Data.Length < 1000 ||
+                    MainframeAudioSynth.ModelMKeyClick.Data.Length < 1000)
+                    throw new Exception("MainframeAudioSynth failed to generate procedural WAV streams.");
 
                 GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 GetTree().Quit(0);

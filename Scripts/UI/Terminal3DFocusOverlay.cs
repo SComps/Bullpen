@@ -172,12 +172,18 @@ namespace BullPen.UI
                 if (IsVt)
                 {
                     if (VtSession != null && VtTerminalModal.HandleVtKeyEvent(VtSession, key))
+                    {
+                        MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                         GetViewport().SetInputAsHandled();
+                    }
                 }
                 else
                 {
                     if (Session != null && TerminalSessionModal.HandleTerminalKeyEvent(Session, key))
+                    {
+                        MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                         GetViewport().SetInputAsHandled();
+                    }
                 }
             }
         }

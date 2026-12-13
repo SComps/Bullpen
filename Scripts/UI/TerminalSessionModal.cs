@@ -761,7 +761,10 @@ namespace BullPen.UI
                 if (typingInField || Session == null || !_device.IsConnected) return;
 
                 if (HandleTerminalKeyEvent(Session, key))
+                {
+                    MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
+                }
             }
         }
 

@@ -47,6 +47,17 @@ namespace BullPen.UI
         private HSlider _fovSlider;
         private Label _fovVal;
         private CheckBox _fpsCounterCheck;
+        private CheckBox _audioMutedCheck;
+        private CheckBox _printerSoundsCheck;
+        private CheckBox _keyboardSoundsCheck;
+        private HSlider _masterVolSlider;
+        private Label _masterVolVal;
+        private HSlider _printerVolSlider;
+        private Label _printerVolVal;
+        private HSlider _kbdVolSlider;
+        private Label _kbdVolVal;
+        private HSlider _maxPrintSecSlider;
+        private Label _maxPrintSecVal;
         private Label _savedMsg;
 
         private bool _syncing;
@@ -56,7 +67,7 @@ namespace BullPen.UI
             _mgr = mgr;
             _arch = arch;
             _player = player;
-            Name = "Graphics";
+            Name = "Graphics & Audio";
 
             AddThemeConstantOverride("margin_left", 8);
             AddThemeConstantOverride("margin_right", 8);
@@ -92,9 +103,13 @@ namespace BullPen.UI
             };
             root.AddChild(scroll);
 
+            var scrollVBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            scrollVBox.AddThemeConstantOverride("separation", 12);
+            scroll.AddChild(scrollVBox);
+
             var cols = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             cols.AddThemeConstantOverride("separation", 14);
-            scroll.AddChild(cols);
+            scrollVBox.AddChild(cols);
 
             // Left Column: Display & UI Scaling
             var leftCard = CreateSection(cols, "Display & UI Scaling");
@@ -272,6 +287,106 @@ namespace BullPen.UI
             _ssrCheck.Toggled += on => { if (!_syncing) { _draft.SsrEnabled = on; MarkCustomAndApply(); } };
             rightCard.AddChild(_ssrCheck);
 
+            // Audio & Hardware Sounds Section (full width below graphics cards)
+            var audioPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            audioPanel.AddThemeStyleboxOverride("panel", UiThemeFactory.MakeSectionCard(new Color(0.32f, 0.78f, 0.96f, 0.75f)));
+            scrollVBox.AddChild(audioPanel);
+
+            var audioBox = new VBoxContainer();
+            audioBox.AddThemeConstantOverride("separation", 8);
+            audioPanel.AddChild(audioBox);
+
+            var audioHdr = new Label { Text = "Audio & Hardware Sounds (Printers & Keyboards)" };
+            audioHdr.AddThemeFontSizeOverride("font_size", 15);
+            audioHdr.AddThemeColorOverride("font_color", new Color(0.62f, 0.84f, 1.0f));
+            audioBox.AddChild(audioHdr);
+
+            var toggleRow = new HBoxContainer();
+            toggleRow.AddThemeConstantOverride("separation", 18);
+            audioBox.AddChild(toggleRow);
+
+            _audioMutedCheck = new CheckBox { Text = "Mute All Audio" };
+            _audioMutedCheck.Toggled += on => { if (!_syncing) { _draft.AudioMuted = on; ApplyDraftLive(true); } };
+            toggleRow.AddChild(_audioMutedCheck);
+
+            _printerSoundsCheck = new CheckBox
+            {
+                Text = "Printer Sounds (1403 / 3211 / 3287 / Proprinter)",
+                TooltipText = "Enable realistic chain-printer and dot-matrix line impact sounds while printers are active"
+            };
+            _printerSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePrinterSounds = on; ApplyDraftLive(true); } };
+            toggleRow.AddChild(_printerSoundsCheck);
+
+            _keyboardSoundsCheck = new CheckBox
+            {
+                Text = "Keyboard Keystroke Clicks (Beam-Spring & Model M)",
+                TooltipText = "Enable mechanical beam-spring and Model M buckling-spring keystroke clicks on terminals"
+            };
+            _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyDraftLive(true); } };
+            toggleRow.AddChild(_keyboardSoundsCheck);
+
+            var audioGrid = new GridContainer { Columns = 2 };
+            audioGrid.AddThemeConstantOverride("h_separation", 12);
+            audioGrid.AddThemeConstantOverride("v_separation", 6);
+            audioBox.AddChild(audioGrid);
+
+            audioGrid.AddChild(new Label { Text = "Master Volume:" });
+            var masterRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _masterVolSlider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _masterVolVal = new Label { CustomMinimumSize = new Vector2(54, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _masterVolSlider.ValueChanged += v =>
+            {
+                _masterVolVal.Text = $"{v * 100:0}%";
+                if (!_syncing) { _draft.AudioMasterVolume = (float)v; ApplyDraftLive(true); }
+            };
+            masterRow.AddChild(_masterVolSlider);
+            masterRow.AddChild(_masterVolVal);
+            audioGrid.AddChild(masterRow);
+
+            audioGrid.AddChild(new Label { Text = "Printer Sounds Volume:" });
+            var prtVolRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _printerVolSlider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _printerVolVal = new Label { CustomMinimumSize = new Vector2(54, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _printerVolSlider.ValueChanged += v =>
+            {
+                _printerVolVal.Text = $"{v * 100:0}%";
+                if (!_syncing) { _draft.AudioPrintersVolume = (float)v; ApplyDraftLive(true); }
+            };
+            prtVolRow.AddChild(_printerVolSlider);
+            prtVolRow.AddChild(_printerVolVal);
+            audioGrid.AddChild(prtVolRow);
+
+            audioGrid.AddChild(new Label { Text = "Keyboard Click Volume:" });
+            var kbdVolRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _kbdVolSlider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _kbdVolVal = new Label { CustomMinimumSize = new Vector2(54, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _kbdVolSlider.ValueChanged += v =>
+            {
+                _kbdVolVal.Text = $"{v * 100:0}%";
+                if (!_syncing) { _draft.AudioKeyboardVolume = (float)v; ApplyDraftLive(true); }
+            };
+            kbdVolRow.AddChild(_kbdVolSlider);
+            kbdVolRow.AddChild(_kbdVolVal);
+            audioGrid.AddChild(kbdVolRow);
+
+            var capLbl = new Label
+            {
+                Text = "Max Print Job Sound Duration:",
+                TooltipText = "Caps continuous printer sound per job so long printouts never become irritating (PDF/output capture continues unaffected)"
+            };
+            audioGrid.AddChild(capLbl);
+            var capRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _maxPrintSecSlider = new HSlider { MinValue = 5.0, MaxValue = 60.0, Step = 5.0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _maxPrintSecVal = new Label { CustomMinimumSize = new Vector2(54, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _maxPrintSecSlider.ValueChanged += v =>
+            {
+                _maxPrintSecVal.Text = $"{v:0}s";
+                if (!_syncing) { _draft.MaxPrinterSoundSeconds = (float)v; ApplyDraftLive(true); }
+            };
+            capRow.AddChild(_maxPrintSecSlider);
+            capRow.AddChild(_maxPrintSecVal);
+            audioGrid.AddChild(capRow);
+
             // Footer Actions
             var footer = new HBoxContainer();
             footer.AddThemeConstantOverride("separation", 10);
@@ -389,6 +504,18 @@ namespace BullPen.UI
             _ssaoCheck.ButtonPressed = _draft.SsaoEnabled;
             _glowCheck.ButtonPressed = _draft.GlowEnabled;
             _ssrCheck.ButtonPressed = _draft.SsrEnabled;
+
+            _audioMutedCheck.ButtonPressed = _draft.AudioMuted;
+            _printerSoundsCheck.ButtonPressed = _draft.EnablePrinterSounds;
+            _keyboardSoundsCheck.ButtonPressed = _draft.EnableKeyboardSounds;
+            _masterVolSlider.Value = _draft.AudioMasterVolume;
+            _masterVolVal.Text = $"{_draft.AudioMasterVolume * 100:0}%";
+            _printerVolSlider.Value = _draft.AudioPrintersVolume;
+            _printerVolVal.Text = $"{_draft.AudioPrintersVolume * 100:0}%";
+            _kbdVolSlider.Value = _draft.AudioKeyboardVolume;
+            _kbdVolVal.Text = $"{_draft.AudioKeyboardVolume * 100:0}%";
+            _maxPrintSecSlider.Value = _draft.MaxPrinterSoundSeconds;
+            _maxPrintSecVal.Text = $"{_draft.MaxPrinterSoundSeconds:0}s";
             _syncing = false;
 
             SyncPresetDropdown();
