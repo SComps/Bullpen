@@ -250,6 +250,10 @@ namespace BullPen
                     throw new Exception($"Room intro MP3 '{introTrack}' should have Loop=false.");
                 if (introMp3 != null)
                     GD.Print($"[SELF-TEST] Room intro MP3 verified: '{introTrack}' ({introMp3.GetLength():0.1}s, Loop={introMp3.Loop})");
+                var paClips = MainframeAudioSynth.DiscoverPaAnnouncementClips();
+                if (paClips.Count < 10)
+                    throw new Exception($"Expected >= 10 overhead PA announcement clips, found {paClips.Count}.");
+                GD.Print($"[SELF-TEST] Overhead PA clips verified: {paClips.Count} vintage announcements ready.");
 
                 GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 GetTree().Quit(0);

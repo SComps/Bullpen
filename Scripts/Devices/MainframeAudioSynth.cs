@@ -13,9 +13,11 @@ namespace BullPen.Devices
         public static bool AutoStartAudio { get; private set; } = true;
         public static bool EnablePrinterSounds { get; private set; } = true;
         public static bool EnableKeyboardSounds { get; private set; } = true;
+        public static bool EnablePaAnnouncements { get; private set; } = true;
         public static float MasterVolume { get; private set; } = 1.0f;
         public static float PrintersVolume { get; private set; } = 0.75f;
         public static float KeyboardVolume { get; private set; } = 0.70f;
+        public static float PaVolume { get; private set; } = 0.75f;
         public static float MaxPrinterSoundSeconds { get; private set; } = 30.0f;
 
         public static void ApplyFrom(GraphicsSettingsData d)
@@ -25,9 +27,11 @@ namespace BullPen.Devices
             AutoStartAudio = d.AutoStartAudio;
             EnablePrinterSounds = d.EnablePrinterSounds;
             EnableKeyboardSounds = d.EnableKeyboardSounds;
+            EnablePaAnnouncements = d.EnablePaAnnouncements;
             MasterVolume = Mathf.Clamp(d.AudioMasterVolume, 0f, 1f);
             PrintersVolume = Mathf.Clamp(d.AudioPrintersVolume, 0f, 1f);
             KeyboardVolume = Mathf.Clamp(d.AudioKeyboardVolume, 0f, 1f);
+            PaVolume = Mathf.Clamp(d.AudioPaVolume, 0f, 1f);
             MaxPrinterSoundSeconds = Mathf.Clamp(d.MaxPrinterSoundSeconds, 5f, 120f);
         }
 
@@ -36,6 +40,9 @@ namespace BullPen.Devices
 
         public static float EffectiveKeyboardGain =>
             (Muted || !EnableKeyboardSounds) ? 0f : (MasterVolume * KeyboardVolume);
+
+        public static float EffectivePaGain =>
+            (Muted || !EnablePaAnnouncements) ? 0f : (MasterVolume * PaVolume);
 
         public static float EffectiveUiGain =>
             Muted ? 0f : MasterVolume;
@@ -193,6 +200,61 @@ namespace BullPen.Devices
             if (tracks.Count == 0) return null;
             trackName = tracks[0].TrackName;
             return LoadRoomIntroMp3Track(tracks[0]);
+        }
+
+        /// <summary>
+        /// Discovers all pre-baked overhead PA announcement WAV clips in res://Assets/Audio/PA
+        /// (handling both raw .wav and exported .wav.import/.remap entries inside Godot PCKs).
+        /// </summary>
+        public static System.Collections.Generic.List<string> DiscoverPaAnnouncementClips()
+        {
+            var result = new System.Collections.Generic.List<string>();
+            try
+            {
+                using var dir = DirAccess.Open("res://Assets/Audio/PA");
+                if (dir == null) return result;
+
+                var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                dir.ListDirBegin();
+                string file = dir.GetNext();
+                while (!string.IsNullOrEmpty(file))
+                {
+                    if (!dir.CurrentIsDir())
+                    {
+                        string baseName = file;
+                        if (baseName.EndsWith(".wav.import", StringComparison.OrdinalIgnoreCase))
+                            baseName = baseName.Substring(0, baseName.Length - ".import".Length);
+                        else if (baseName.EndsWith(".wav.remap", StringComparison.OrdinalIgnoreCase))
+                            baseName = baseName.Substring(0, baseName.Length - ".remap".Length);
+
+                        if (baseName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && seen.Add(baseName))
+                            result.Add("res://Assets/Audio/PA/" + baseName);
+                    }
+                    file = dir.GetNext();
+                }
+                dir.ListDirEnd();
+                result.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[MainframeAudioSynth] Failed to scan PA clips: {ex.Message}");
+            }
+            return result;
+        }
+
+        public static AudioStream LoadPaAnnouncementClip(string resPath)
+        {
+            if (string.IsNullOrEmpty(resPath)) return null;
+            try
+            {
+                if (ResourceLoader.Exists(resPath))
+                    return ResourceLoader.Load<AudioStream>(resPath);
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[MainframeAudioSynth] Failed to load PA clip '{resPath}': {ex.Message}");
+            }
+            return null;
         }
 
         // Pooled 2D one-shot voice ring for crisp overlapping keystrokes & UI clicks

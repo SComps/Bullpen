@@ -51,15 +51,20 @@ namespace BullPen.UI
         private CheckBox _autoStartAudioCheck;
         private CheckBox _printerSoundsCheck;
         private CheckBox _keyboardSoundsCheck;
+        private CheckBox _paAnnouncementsCheck;
         private HSlider _masterVolSlider;
         private Label _masterVolVal;
         private HSlider _printerVolSlider;
         private Label _printerVolVal;
         private HSlider _kbdVolSlider;
         private Label _kbdVolVal;
+        private HSlider _paVolSlider;
+        private Label _paVolVal;
         private HSlider _maxPrintSecSlider;
         private Label _maxPrintSecVal;
         private Label _savedMsg;
+
+        public event Action TestPaRequested;
 
         private bool _syncing;
 
@@ -334,6 +339,27 @@ namespace BullPen.UI
             _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_keyboardSoundsCheck);
 
+            var toggleRow2 = new HBoxContainer();
+            toggleRow2.AddThemeConstantOverride("separation", 18);
+            audioBox.AddChild(toggleRow2);
+
+            _paAnnouncementsCheck = new CheckBox
+            {
+                Text = "Overhead PA Announcements",
+                TooltipText = "Play periodic vintage office bullpen PA intercom pages and occasional humorous announcements"
+            };
+            _paAnnouncementsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePaAnnouncements = on; ApplyAudioOnly(true); } };
+            toggleRow2.AddChild(_paAnnouncementsCheck);
+
+            var testPaBtn = new Button
+            {
+                Text = "Test PA Announcement",
+                TooltipText = "Play a sample overhead PA intercom announcement right now",
+                CustomMinimumSize = new Vector2(160, 24)
+            };
+            testPaBtn.Pressed += () => TestPaRequested?.Invoke();
+            toggleRow2.AddChild(testPaBtn);
+
             var audioGrid = new GridContainer { Columns = 2 };
             audioGrid.AddThemeConstantOverride("h_separation", 12);
             audioGrid.AddThemeConstantOverride("v_separation", 6);
@@ -380,6 +406,20 @@ namespace BullPen.UI
             kbdVolRow.AddChild(_kbdVolSlider);
             kbdVolRow.AddChild(_kbdVolVal);
             audioGrid.AddChild(kbdVolRow);
+
+            audioGrid.AddChild(new Label { Text = "PA Announcements Volume:" });
+            var paVolRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _paVolSlider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _paVolVal = new Label { CustomMinimumSize = new Vector2(54, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _paVolSlider.ValueChanged += v =>
+            {
+                _paVolVal.Text = $"{v * 100:0}%";
+                if (!_syncing) { _draft.AudioPaVolume = (float)v; ApplyAudioOnly(false); }
+            };
+            _paVolSlider.DragEnded += _ => { if (!_syncing) ApplyAudioOnly(true); };
+            paVolRow.AddChild(_paVolSlider);
+            paVolRow.AddChild(_paVolVal);
+            audioGrid.AddChild(paVolRow);
 
             var capLbl = new Label
             {
@@ -467,9 +507,11 @@ namespace BullPen.UI
             _mgr.Current.AutoStartAudio = _draft.AutoStartAudio;
             _mgr.Current.EnablePrinterSounds = _draft.EnablePrinterSounds;
             _mgr.Current.EnableKeyboardSounds = _draft.EnableKeyboardSounds;
+            _mgr.Current.EnablePaAnnouncements = _draft.EnablePaAnnouncements;
             _mgr.Current.AudioMasterVolume = _draft.AudioMasterVolume;
             _mgr.Current.AudioPrintersVolume = _draft.AudioPrintersVolume;
             _mgr.Current.AudioKeyboardVolume = _draft.AudioKeyboardVolume;
+            _mgr.Current.AudioPaVolume = _draft.AudioPaVolume;
             _mgr.Current.MaxPrinterSoundSeconds = _draft.MaxPrinterSoundSeconds;
             BullPen.Devices.RoomAudioMix.ApplyFrom(_mgr.Current);
             _mgr.NotifyAudioChanged(save);
@@ -538,12 +580,15 @@ namespace BullPen.UI
             _autoStartAudioCheck.ButtonPressed = _draft.AutoStartAudio;
             _printerSoundsCheck.ButtonPressed = _draft.EnablePrinterSounds;
             _keyboardSoundsCheck.ButtonPressed = _draft.EnableKeyboardSounds;
+            _paAnnouncementsCheck.ButtonPressed = _draft.EnablePaAnnouncements;
             _masterVolSlider.Value = _draft.AudioMasterVolume;
             _masterVolVal.Text = $"{_draft.AudioMasterVolume * 100:0}%";
             _printerVolSlider.Value = _draft.AudioPrintersVolume;
             _printerVolVal.Text = $"{_draft.AudioPrintersVolume * 100:0}%";
             _kbdVolSlider.Value = _draft.AudioKeyboardVolume;
             _kbdVolVal.Text = $"{_draft.AudioKeyboardVolume * 100:0}%";
+            _paVolSlider.Value = _draft.AudioPaVolume;
+            _paVolVal.Text = $"{_draft.AudioPaVolume * 100:0}%";
             _maxPrintSecSlider.Value = _draft.MaxPrinterSoundSeconds;
             _maxPrintSecVal.Text = $"{_draft.MaxPrinterSoundSeconds:0}s";
             _syncing = false;

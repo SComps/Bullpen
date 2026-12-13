@@ -307,6 +307,14 @@ namespace BullPen.Room
             AddStaticMeshBox("Baseboard_East", _archRoot, new Vector3(hw - 0.015f, 0.07f, 0f), new Vector3(0.03f, 0.14f, d), _matCharcoal, false);
             AddStaticMeshBox("Baseboard_West", _archRoot, new Vector3(-hw + 0.015f, 0.07f, 0f), new Vector3(0.03f, 0.14f, d), _matCharcoal, false);
 
+            // Overhead PA Intercom Speaker mounted high on the North wall
+            var paRoot = new Node3D { Name = "OverheadPaSpeaker", Position = new Vector3(0f, h - 0.52f, -hd + 0.035f) };
+            _archRoot.AddChild(paRoot);
+            AddStaticMeshBox("PaCabinet", paRoot, Vector3.Zero, new Vector3(0.32f, 0.24f, 0.07f), _matAluminum, false);
+            AddStaticMeshBox("PaGrille", paRoot, new Vector3(0f, 0f, 0.038f), new Vector3(0.26f, 0.18f, 0.01f), _matCharcoal, false);
+            for (int sl = -3; sl <= 3; sl++)
+                AddStaticMeshBox($"PaSlat_{sl + 3}", paRoot, new Vector3(0f, sl * 0.022f, 0.044f), new Vector3(0.24f, 0.006f, 0.006f), _matAluminum, false);
+
             // 4. South Observation Glass Wall (+Z) + Security Exit Door + Outer Corridor
             BuildSouthObservationWall(w, d, h, hw, hd);
 

@@ -26,6 +26,14 @@ namespace BullPen.UI
         private int _introPlayGeneration;
         private bool _introManualStop;
         private string _introTrackName = "";
+
+        // Overhead PA intercom announcement scheduler
+        private AudioStreamPlayer _paAudioPlayer;
+        private readonly System.Collections.Generic.List<string> _paNormalClips = new System.Collections.Generic.List<string>();
+        private readonly System.Collections.Generic.List<string> _paGagClips = new System.Collections.Generic.List<string>();
+        private readonly System.Random _paRng = new System.Random();
+        private string _lastPaClip = "";
+        private double _nextPaTimer = 55.0;
         private Control _crosshair;
         private PanelContainer _hoverBanner;
         private Label _hoverBannerLabel;
@@ -72,6 +80,7 @@ namespace BullPen.UI
             {
                 if (_fpsLabel != null) _fpsLabel.Visible = s.ShowFpsCounter;
                 SyncIntroAudioVolume();
+                SyncPaAudioVolume();
             };
 
             UpdateHeaderSummary();
@@ -79,6 +88,7 @@ namespace BullPen.UI
             _fpsLabel.Visible = _gfxMgr.Current.ShowFpsCounter;
 
             SetupRoomIntroAudio();
+            SetupPaAnnouncements();
 
             // Start directly inside the 3D computer room; user can open Room Setup (M / Menu) anytime to modify.
         }
@@ -197,6 +207,7 @@ namespace BullPen.UI
             _setupDialog.Initialize(_roomManager, _arch, _player, _gfxMgr);
             _setupDialog.CloseRequested += CloseAllModals;
             _setupDialog.ExitRequested += RequestExit;
+            _setupDialog.TestPaRequested += PlayTestPaAnnouncement;
             _setupDialog.OpenDeviceRequested += OpenDeviceModal;
             _rootUi.AddChild(_setupDialog);
 
@@ -474,6 +485,67 @@ namespace BullPen.UI
                 : "No MP3 found in Audio folder";
         }
 
+        private void SetupPaAnnouncements()
+        {
+            _paAudioPlayer = new AudioStreamPlayer { Name = "OverheadPaAudioPlayer" };
+            AddChild(_paAudioPlayer);
+
+            _paNormalClips.Clear();
+            _paGagClips.Clear();
+            foreach (string path in MainframeAudioSynth.DiscoverPaAnnouncementClips())
+            {
+                if (path.Contains("pa_gag_", System.StringComparison.OrdinalIgnoreCase))
+                    _paGagClips.Add(path);
+                else
+                    _paNormalClips.Add(path);
+            }
+            _nextPaTimer = 45.0 + _paRng.NextDouble() * 30.0;
+            SyncPaAudioVolume();
+        }
+
+        private void SyncPaAudioVolume()
+        {
+            if (_paAudioPlayer == null || !GodotObject.IsInstanceValid(_paAudioPlayer)) return;
+            float gain = RoomAudioMix.EffectivePaGain;
+            if (gain <= 0.001f)
+            {
+                if (_paAudioPlayer.Playing) _paAudioPlayer.Stop();
+                _paAudioPlayer.VolumeDb = -80f;
+            }
+            else
+            {
+                _paAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.58f * gain);
+            }
+        }
+
+        public void PlayTestPaAnnouncement()
+        {
+            PlayRandomPaAnnouncement(ignoreTimer: true);
+        }
+
+        private void PlayRandomPaAnnouncement(bool ignoreTimer = false)
+        {
+            if (MainBootstrap.IsSelfTestMode || _paAudioPlayer == null || !GodotObject.IsInstanceValid(_paAudioPlayer)) return;
+            float gain = RoomAudioMix.EffectivePaGain;
+            if (gain <= 0.001f) return;
+            if (!ignoreTimer && _introAudioPlayer != null && _introAudioPlayer.Playing) return;
+            if (_paNormalClips.Count == 0 && _paGagClips.Count == 0) return;
+
+            bool pickGag = _paGagClips.Count > 0 && (_paNormalClips.Count == 0 || _paRng.NextDouble() < 0.18);
+            var pool = pickGag ? _paGagClips : _paNormalClips;
+            string chosen = pool[_paRng.Next(pool.Count)];
+            if (pool.Count > 1 && string.Equals(chosen, _lastPaClip, System.StringComparison.OrdinalIgnoreCase))
+                chosen = pool[(_paRng.Next(pool.Count - 1) + 1) % pool.Count];
+            _lastPaClip = chosen;
+
+            var stream = MainframeAudioSynth.LoadPaAnnouncementClip(chosen);
+            if (stream == null) return;
+
+            _paAudioPlayer.Stream = stream;
+            _paAudioPlayer.VolumeDb = MainframeAudioSynth.LinearToDbSafe(0.58f * gain);
+            _paAudioPlayer.Play();
+        }
+
         public void RequestExit()
         {
             if (_exitConfirmDialog == null) return;
@@ -505,6 +577,21 @@ namespace BullPen.UI
                 {
                     _fpsAccum = 0.0;
                     _fpsLabel.Text = $"{Engine.GetFramesPerSecond():0} FPS";
+                }
+            }
+
+            // Periodic overhead PA intercom announcements (paused while room intro MP3 is playing or audio muted)
+            if (!MainBootstrap.IsSelfTestMode &&
+                RoomAudioMix.EffectivePaGain > 0.001f &&
+                (_paNormalClips.Count > 0 || _paGagClips.Count > 0) &&
+                (_introAudioPlayer == null || !_introAudioPlayer.Playing) &&
+                (_paAudioPlayer == null || !_paAudioPlayer.Playing))
+            {
+                _nextPaTimer -= delta;
+                if (_nextPaTimer <= 0.0)
+                {
+                    _nextPaTimer = 90.0 + _paRng.NextDouble() * 90.0;
+                    PlayRandomPaAnnouncement();
                 }
             }
 

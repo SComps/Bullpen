@@ -88,6 +88,7 @@ namespace BullPen.UI
 
         public event Action CloseRequested;
         public event Action ExitRequested;
+        public event Action TestPaRequested;
         public event Action<PlacedDeviceNode> OpenDeviceRequested;
 
         public void Initialize(
@@ -174,6 +175,7 @@ namespace BullPen.UI
 
             _gfxPanel = new GraphicsSettingsPanel();
             _gfxPanel.Initialize(_gfxMgr, _arch, _player);
+            _gfxPanel.TestPaRequested += () => TestPaRequested?.Invoke();
             _tabs.AddChild(_gfxPanel);
         }
 
