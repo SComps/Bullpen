@@ -651,25 +651,46 @@ namespace BullPen
                 listener.Start();
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
                 string longLine = new string('A', 120) + "END132";
+                string dwReplies = "";
                 var srvTask = Task.Run(async () =>
                 {
                     using var srv = await listener.AcceptTcpClientAsync();
                     using var stream = srv.GetStream();
-                    byte[] payload = Encoding.ASCII.GetBytes(longLine + "\r\n");
+                    // Send ENQ (0x05), LA120 DA (ESC[c), DSR (ESC[5n), SGR (ESC[0m — must not print on paper), and 132-col line
+                    byte[] payload = Encoding.ASCII.GetBytes("\x05\x1b[c\x1b[5n\x1b[0m" + longLine + "\r\n");
                     await stream.WriteAsync(payload, 0, payload.Length);
                     await stream.FlushAsync();
-                    await Task.Delay(200);
+
+                    var buf = new byte[256];
+                    int total = 0;
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    while (sw.ElapsedMilliseconds < 1200)
+                    {
+                        if (stream.DataAvailable)
+                        {
+                            int n = await stream.ReadAsync(buf, total, buf.Length - total);
+                            if (n <= 0) break;
+                            total += n;
+                            dwReplies = Encoding.ASCII.GetString(buf, 0, total);
+                            if (dwReplies.Contains("\x1b[0n")) break;
+                        }
+                        else await Task.Delay(15);
+                    }
                 });
 
                 _roomManager.UpdateDeviceConnection(dwRec.Id, "127.0.0.1", port, "", "", false, save: false);
                 if (!await dwNode.ConnectAsync()) throw new Exception($"DECwriter III connect failed: {dw.StatusText}");
-                await Task.Delay(150);
+                await srvTask;
+                await Task.Delay(60);
 
                 string paper = dw.GetPaperText();
                 if (!paper.Contains(longLine))
                     throw new Exception($"DECwriter III wrapped 132-col line prematurely. Got:\n{paper}");
+                if (paper.Contains("[0m") || paper.Contains("[c"))
+                    throw new Exception($"DECwriter III leaked ANSI ESC codes onto paper:\n{paper}");
+                if (!dwReplies.Contains("LA120\r") || !dwReplies.Contains("\x1b[?2c") || !dwReplies.Contains("\x1b[0n"))
+                    throw new Exception($"DECwriter III INQ/DA/DSR replies incomplete: '{dwReplies.Replace("\x1b", "<ESC>")}'");
                 dwNode.Disconnect();
-                await srvTask;
                 listener.Stop();
             }
 
@@ -698,10 +719,13 @@ namespace BullPen
                 {
                     using var srv = await listener.AcceptTcpClientAsync();
                     using var stream = srv.GetStream();
+                    // Send ENQ (0x05) WRU inquiry first; ASR-33 must answer with "ASR33\r"
+                    await stream.WriteAsync(new byte[] { 0x05 }, 0, 1);
+                    await stream.FlushAsync();
                     var buf = new byte[256];
                     int total = 0;
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    while (total < 13 && sw.ElapsedMilliseconds < 3000)
+                    while (total < 19 && sw.ElapsedMilliseconds < 3000)
                     {
                         if (stream.DataAvailable)
                         {
@@ -716,14 +740,15 @@ namespace BullPen
 
                 _roomManager.UpdateDeviceConnection(asrRec.Id, "127.0.0.1", port, "", "", false, save: false);
                 if (!await asrNode.ConnectAsync()) throw new Exception($"ASR-33 connect failed: {asr.StatusText}");
+                await Task.Delay(80);
                 asr.TapeFastMode = true;
                 await asr.StartPaperTapeReaderAsync();
                 await srvTask;
                 asrNode.Disconnect();
                 listener.Stop();
 
-                if (!received.Contains("HELLO ASR33"))
-                    throw new Exception($"ASR-33 paper tape reader loopback mismatch: got '{received}'");
+                if (!received.Contains("ASR33\r") || !received.Contains("HELLO ASR33"))
+                    throw new Exception($"ASR-33 ENQ/paper-tape loopback mismatch: got '{received}'");
             }
         }
 
@@ -870,7 +895,20 @@ namespace BullPen
             if (s.CursorRow != 2 || s.CursorCol != 6)
                 throw new Exception($"8-bit VT220 C1 CSI failed: ({s.CursorRow},{s.CursorCol})");
 
-            // 7. Live TCP Host Queries: Primary DA, Secondary DA, DSR (5n), CPR (6n)
+            // 6b. DCS framing, S7C1T (ESC SP F), DECSCA + DECSEL (?K), DECSTR (!p), DECDWL (ESC # 6)
+            Feed("\x1b[2J\x1b[1;1H\x1bP1$rIGNORED_DCS\x1b\\\x1b FOK");
+            string dcsLine = s.ExtractScreenText().Split('\n')[0].TrimEnd();
+            if (dcsLine != "OK")
+                throw new Exception($"DCS or S7C1T leaked text onto screen: got '{dcsLine}'");
+            Feed("\x1b[2;1H\x1b[1\"qPROT\x1b[0\"qERASE\x1b[2;1H\x1b[?2K");
+            string selLine = s.ExtractScreenText().Split('\n')[1].TrimEnd();
+            if (selLine != "PROT")
+                throw new Exception($"DECSCA / DECSEL selective erase failed: got '{selLine}'");
+            Feed("\x1b[?25l\x1b[!p"); // hide cursor then DECSTR soft reset -> cursor visible again
+            if (!s.CursorVisible)
+                throw new Exception("DECSTR (CSI ! p) failed to restore cursor visibility.");
+
+            // 7. Live TCP Host Queries: ENQ (0x05), Primary DA, Secondary DA, DSR (5n/6n/?15n/?25n/?26n), DECREQTPARM (0x), VT52 Identify
             using (var listener = new TcpListener(IPAddress.Loopback, 0))
             {
                 listener.Start();
@@ -880,14 +918,15 @@ namespace BullPen
                 {
                     using var srv = await listener.AcceptTcpClientAsync();
                     using var stream = srv.GetStream();
-                    byte[] queries = Encoding.ASCII.GetBytes("\x1b[5;10H\x1b[c\x1b[>c\x1b[5n\x1b[6n");
+                    byte[] queries = Encoding.ASCII.GetBytes(
+                        "\x05\x1b[5;10H\x1b[c\x1b[>c\x1b[5n\x1b[6n\x1b[?15n\x1b[?25n\x1b[?26n\x1b[0x\x1b[?2l\x1bZ\x1b<");
                     await stream.WriteAsync(queries, 0, queries.Length);
                     await stream.FlushAsync();
 
-                    var buf = new byte[256];
+                    var buf = new byte[512];
                     int total = 0;
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    while (sw.ElapsedMilliseconds < 1200)
+                    while (sw.ElapsedMilliseconds < 1500)
                     {
                         if (stream.DataAvailable)
                         {
@@ -895,7 +934,7 @@ namespace BullPen
                             if (n <= 0) break;
                             total += n;
                             replies = Encoding.ASCII.GetString(buf, 0, total);
-                            if (replies.Contains("\x1b[5;10R")) break;
+                            if (replies.Contains("\x1b/Z")) break;
                         }
                         else await Task.Delay(15);
                     }
@@ -907,9 +946,13 @@ namespace BullPen
                 vtNode.Disconnect();
                 listener.Stop();
 
-                if (!replies.Contains("\x1b[?62;") || !replies.Contains("\x1b[>1;10;0c") ||
-                    !replies.Contains("\x1b[0n") || !replies.Contains("\x1b[5;10R"))
-                    throw new Exception($"VT220 DA/DSR/CPR query replies incomplete: '{replies.Replace("\x1b", "<ESC>")}'");
+                if (!replies.Contains("VT220\r") ||
+                    !replies.Contains("\x1b[?62;") || !replies.Contains("\x1b[>1;10;0c") ||
+                    !replies.Contains("\x1b[0n") || !replies.Contains("\x1b[5;10R") ||
+                    !replies.Contains("\x1b[?13n") || !replies.Contains("\x1b[?20n") ||
+                    !replies.Contains("\x1b[?27;1n") || !replies.Contains("\x1b[2;1;1;112;112;1;0x") ||
+                    !replies.Contains("\x1b/Z"))
+                    throw new Exception($"VT220 ENQ/DA/DSR/DECREQTPARM/VT52 query replies incomplete: '{replies.Replace("\x1b", "<ESC>")}'");
             }
         }
     }

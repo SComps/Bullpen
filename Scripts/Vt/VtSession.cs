@@ -12,25 +12,37 @@ namespace BullPen.Vt
         public char Char;
         public byte FgColor; // 0 = default phosphor, 1..16 = ANSI palette
         public byte BgColor; // 0 = default black, 1..16 = ANSI palette
-        public byte Attr;    // bit0=Bold, bit1=Dim, bit2=Underline, bit3=Blink, bit4=Reverse
+        public byte Attr;    // bit0=Bold, bit1=Dim, bit2=Underline, bit3=Blink, bit4=Reverse, bit5=Hidden, bit6=Protected
     }
 
     /// <summary>
-    /// Pure C# async TCP/IP Telnet + Raw TCP + DEC VT100 / VT220 terminal emulator.
-    /// Supports 80 & 132 columns (DECCOLM), scroll regions (DECSTBM), DEC Special Graphics
-    /// line-drawing characters, SGR attributes/colors, DA/DSR host queries, application
-    /// cursor/keypad modes, and full Telnet IAC negotiation (TTYPE, NAWS, SGA, ECHO, BINARY).
+    /// Pure C# async TCP/IP Telnet + Raw TCP + DEC VT100 / VT220 / VT52 terminal emulator.
+    /// Supports 80 &amp; 132 columns (DECCOLM), scroll regions (DECSTBM), double-width &amp; double-height
+    /// lines (DECDWL/DECDHL), full G0-G3 character sets (US, UK, DEC Special Graphics, DEC Supplemental),
+    /// SGR attributes/colors, ENQ answerback, DA1/DA2/DECID/DSR/CPR/DECREQTPARM host queries,
+    /// DECSTR/DECSCL/DECSCA/DECSED/DECSEL, DCS/OSC/PM/APC framing, 7-bit &amp; 8-bit C1 controls,
+    /// VT52 sub-mode, alternate screen buffer, and Telnet IAC negotiation (TTYPE, NAWS, SGA, ECHO, BINARY).
     /// </summary>
     public sealed class VtSession : IDisposable
     {
-        public const byte AttrBold = 1 << 0;
-        public const byte AttrDim = 1 << 1;
+        public const byte AttrBold      = 1 << 0;
+        public const byte AttrDim       = 1 << 1;
         public const byte AttrUnderline = 1 << 2;
-        public const byte AttrBlink = 1 << 3;
-        public const byte AttrReverse = 1 << 4;
+        public const byte AttrBlink     = 1 << 3;
+        public const byte AttrReverse   = 1 << 4;
+        public const byte AttrHidden    = 1 << 5;
+        public const byte AttrProtected = 1 << 6;
+
+        public const byte LineAttrNormal       = 0;
+        public const byte LineAttrDoubleWidth  = 1;
+        public const byte LineAttrDoubleTop    = 2;
+        public const byte LineAttrDoubleBottom = 3;
+
+        private enum Charset { UsAscii, Uk, DecSpecialGraphics, DecSupplemental }
 
         private readonly object _lock = new object();
         private VtCell[] _cells;
+        private byte[] _lineAttrs;
         private int _rows = 24;
         private int _cols = 80;
         private int _curRow;
@@ -46,9 +58,18 @@ namespace BullPen.Vt
         private bool _insertMode;
         private bool _newLineMode;
         private bool _reverseScreen;
-        private bool _useDecGraphicsG0;
-        private bool _useDecGraphicsG1;
-        private bool _useG1Shift; // SO (0x0E) / SI (0x0F)
+        private bool _send8BitC1;
+        private bool _vt52Mode;
+        private bool _vt52Graphics;
+        private bool _protectedWrite;
+        private char _lastGraphicChar = ' ';
+
+        // G0..G3 character sets + GL/GR locking shifts + single shift
+        private readonly Charset[] _gSets = { Charset.UsAscii, Charset.UsAscii, Charset.DecSupplemental, Charset.DecSupplemental };
+        private int _glIndex;       // 0..3
+        private int _grIndex = 2;   // 0..3 (G2 = DEC Supplemental by default on VT220)
+        private int _singleShift = -1; // -1 = none, 2 = SS2, 3 = SS3
+
         private bool[] _tabStops;
         private byte _curFg;
         private byte _curBg;
@@ -57,13 +78,39 @@ namespace BullPen.Vt
         // Saved cursor (DECSC / DECRC & ANSI SCP/RCP)
         private int _savedRow, _savedCol;
         private byte _savedFg, _savedBg, _savedAttr;
-        private bool _savedOrigin, _savedDecG0, _savedDecG1, _savedG1Shift;
+        private bool _savedOrigin, _savedAutoWrap, _savedProtected;
+        private readonly Charset[] _savedGSets = { Charset.UsAscii, Charset.UsAscii, Charset.DecSupplemental, Charset.DecSupplemental };
+        private int _savedGlIndex, _savedGrIndex = 2;
 
-        // Parser state
-        private enum ParseState { Normal, Esc, EscCharset, EscHash, Csi, Osc, OscEsc }
+        // Alternate screen buffer (CSI ? 47 / 1047 / 1049)
+        private bool _usingAltScreen;
+        private VtCell[] _mainScreenBackup;
+        private byte[] _mainLineAttrsBackup;
+        private int _mainSavedRow, _mainSavedCol;
+
+        // VT500-style parser state
+        private enum ParseState
+        {
+            Normal,
+            Esc,
+            EscIntermediate,
+            Csi,
+            Osc,
+            OscEsc,
+            Dcs,
+            DcsEsc,
+            StringIgnore,
+            StringIgnoreEsc,
+            Vt52Esc,
+            Vt52CupRow,
+            Vt52CupCol
+        }
         private ParseState _pState = ParseState.Normal;
+        private readonly StringBuilder _escInter = new StringBuilder(8);
         private readonly StringBuilder _csiBuf = new StringBuilder(64);
-        private char _charsetSlot;
+        private readonly StringBuilder _csiInter = new StringBuilder(8);
+        private char _csiPrefix;
+        private int _vt52PendingRow;
 
         // Telnet IAC state
         private enum TelnetState { Data, Iac, Will, Wont, Do, Dont, Sb, SbIac }
@@ -76,6 +123,7 @@ namespace BullPen.Vt
         private readonly object _sendLock = new object();
 
         public string TerminalType { get; set; } = "VT220"; // "VT100" or "VT220"
+        public string Answerback { get; set; } = "";        // Sent in response to ENQ (0x05); defaults to TerminalType + CR
         public bool LocalEcho { get; set; } = false;
         public bool SendCrLf { get; set; } = false;
         public bool BackspaceSendsBs { get; set; } = false; // false = DEC DEL (0x7F), true = BS (^H / 0x08)
@@ -91,12 +139,14 @@ namespace BullPen.Vt
         public bool AppCursorKeys => _appCursorKeys;
         public bool AppKeypad => _appKeypad;
         public bool CursorVisible => _cursorVisible;
+        public bool Vt52Mode => _vt52Mode;
         public int CursorRow => _curRow;
         public int CursorCol => _curCol;
 
         public VtSession(string terminalType = "VT220", int cols = 80, int rows = 24)
         {
             TerminalType = string.IsNullOrWhiteSpace(terminalType) ? "VT220" : terminalType.ToUpperInvariant();
+            Answerback = TerminalType + "\r";
             ResetTerminal(cols, rows);
         }
 
@@ -107,6 +157,7 @@ namespace BullPen.Vt
                 _cols = cols == 132 ? 132 : 80;
                 _rows = Math.Clamp(rows, 24, 48);
                 _cells = new VtCell[_rows * _cols];
+                _lineAttrs = new byte[_rows];
                 ClearCells(0, _cells.Length);
                 _curRow = 0;
                 _curCol = 0;
@@ -121,23 +172,96 @@ namespace BullPen.Vt
                 _insertMode = false;
                 _newLineMode = false;
                 _reverseScreen = false;
-                _useDecGraphicsG0 = false;
-                _useDecGraphicsG1 = false;
-                _useG1Shift = false;
+                _send8BitC1 = false;
+                _vt52Mode = false;
+                _vt52Graphics = false;
+                _protectedWrite = false;
+                _lastGraphicChar = ' ';
+                _gSets[0] = Charset.UsAscii;
+                _gSets[1] = Charset.UsAscii;
+                _gSets[2] = Charset.DecSupplemental;
+                _gSets[3] = Charset.DecSupplemental;
+                _glIndex = 0;
+                _grIndex = 2;
+                _singleShift = -1;
                 _tabStops = new bool[_cols];
                 for (int c = 8; c < _cols; c += 8) _tabStops[c] = true;
                 _curFg = 0;
                 _curBg = 0;
                 _curAttr = 0;
+                _usingAltScreen = false;
+                _mainScreenBackup = null;
+                _mainLineAttrsBackup = null;
                 _pState = ParseState.Normal;
+                _escInter.Clear();
+                _csiBuf.Clear();
+                _csiInter.Clear();
+                _csiPrefix = '\0';
+                SaveCursorState();
                 Version++;
             }
         }
 
+        /// <summary>
+        /// DECSTR (CSI ! p) — Soft Terminal Reset per DEC VT220 spec.
+        /// Resets modes, scroll region, charsets, and attributes without clearing the screen.
+        /// </summary>
+        private void SoftReset()
+        {
+            _cursorVisible = true;
+            _insertMode = false;
+            _originMode = false;
+            _autoWrap = true;
+            _appCursorKeys = false;
+            _appKeypad = false;
+            _scrollTop = 0;
+            _scrollBottom = _rows - 1;
+            _curFg = 0;
+            _curBg = 0;
+            _curAttr = 0;
+            _protectedWrite = false;
+            _gSets[0] = Charset.UsAscii;
+            _gSets[1] = Charset.UsAscii;
+            _gSets[2] = Charset.DecSupplemental;
+            _gSets[3] = Charset.DecSupplemental;
+            _glIndex = 0;
+            _grIndex = 2;
+            _singleShift = -1;
+            _vt52Mode = false;
+            _vt52Graphics = false;
+            _pendingWrap = false;
+            SaveCursorState();
+        }
+
+        /// <summary>
+        /// DECCOLM (CSI ? 3 h / l) — Switch between 80 and 132 columns.
+        /// Clears the screen, resets scroll margins and tab stops, and homes cursor,
+        /// while preserving unrelated terminal modes (DECCKM, DECKPAM, DECSCNM, DECAWM, charsets).
+        /// </summary>
+        private void ApplyDeccolm(int newCols)
+        {
+            _cols = newCols == 132 ? 132 : 80;
+            _cells = new VtCell[_rows * _cols];
+            _lineAttrs = new byte[_rows];
+            ClearCells(0, _cells.Length);
+            _curRow = 0;
+            _curCol = 0;
+            _pendingWrap = false;
+            _scrollTop = 0;
+            _scrollBottom = _rows - 1;
+            _originMode = false;
+            _tabStops = new bool[_cols];
+            for (int c = 8; c < _cols; c += 8) _tabStops[c] = true;
+            if (IsConnected) SendNaws();
+        }
+
         public void SetColumnMode(int cols)
         {
-            ResetTerminal(cols == 132 ? 132 : 80, _rows);
-            if (IsConnected) SendNaws();
+            lock (_lock)
+            {
+                ApplyDeccolm(cols);
+                Version++;
+            }
         }
 
         public int Snapshot(ref VtCell[] dest, out int rows, out int cols, out int curRow, out int curCol, out bool reverseScreen)
@@ -154,6 +278,16 @@ namespace BullPen.Vt
                     dest = new VtCell[n];
                 Array.Copy(_cells, dest, n);
                 return n;
+            }
+        }
+
+        public void SnapshotLineAttrs(ref byte[] dest)
+        {
+            lock (_lock)
+            {
+                if (dest == null || dest.Length != _rows)
+                    dest = new byte[_rows];
+                Array.Copy(_lineAttrs, dest, _rows);
             }
         }
 
@@ -272,6 +406,33 @@ namespace BullPen.Vt
                 }
                 catch { }
             }
+        }
+
+        private void SendCsiReply(string body)
+        {
+            if (_send8BitC1 && !string.Equals(TerminalType, "VT100", StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] b = new byte[1 + body.Length];
+                b[0] = 0x9B;
+                Encoding.ASCII.GetBytes(body, 0, body.Length, b, 1);
+                SendRaw(b);
+            }
+            else
+            {
+                SendRaw(Encoding.ASCII.GetBytes("\x1b[" + body));
+            }
+        }
+
+        private void SendPrimaryDa()
+        {
+            bool isVt100 = string.Equals(TerminalType, "VT100", StringComparison.OrdinalIgnoreCase);
+            SendCsiReply(isVt100 ? "?1;2c" : "?62;1;2;6;7;8;9c");
+        }
+
+        private void SendAnswerback()
+        {
+            if (!string.IsNullOrEmpty(Answerback))
+                SendRaw(Encoding.ASCII.GetBytes(Answerback));
         }
 
         private async Task ReceiveLoopAsync(CancellationToken ct)
@@ -396,7 +557,7 @@ namespace BullPen.Vt
         }
 
         /// <summary>
-        /// Feeds raw ANSI/VT100/VT220 bytes directly into the terminal state machine.
+        /// Feeds raw ANSI/VT100/VT220/VT52 bytes directly into the terminal state machine.
         /// Public so self-tests and local echo can also drive the emulator directly.
         /// </summary>
         public void FeedHostBytes(byte[] data, int offset, int length)
@@ -405,174 +566,277 @@ namespace BullPen.Vt
             {
                 for (int i = 0; i < length; i++)
                 {
-                    char ch = (char)data[offset + i];
-                    ProcessChar(ch);
+                    byte raw = data[offset + i];
+                    ProcessByte(raw);
                 }
                 Version++;
             }
         }
 
-        private void ProcessChar(char ch)
+        private void ProcessByte(byte b)
         {
+            // String states (OSC / DCS / SOS / PM / APC) consume until ST (ESC \ or 0x9C) or CAN/SUB
             if (_pState == ParseState.Osc)
             {
-                if (ch == '\a') _pState = ParseState.Normal;
-                else if (ch == '\x1b') _pState = ParseState.OscEsc;
+                if (b == 0x07 || b == 0x9C || b == 0x18 || b == 0x1A) _pState = ParseState.Normal;
+                else if (b == 0x1B) _pState = ParseState.OscEsc;
                 return;
             }
             if (_pState == ParseState.OscEsc)
             {
-                _pState = ch == '\\' ? ParseState.Normal : ParseState.Osc;
+                _pState = (b == '\\' || b == 0x18 || b == 0x1A) ? ParseState.Normal : ParseState.Osc;
                 return;
             }
-            if (_pState == ParseState.EscCharset)
+            if (_pState == ParseState.Dcs)
             {
-                if (_charsetSlot == '(')
-                    _useDecGraphicsG0 = (ch == '0');
-                else if (_charsetSlot == ')')
-                    _useDecGraphicsG1 = (ch == '0');
+                if (b == 0x9C || b == 0x18 || b == 0x1A) _pState = ParseState.Normal;
+                else if (b == 0x1B) _pState = ParseState.DcsEsc;
+                return;
+            }
+            if (_pState == ParseState.DcsEsc)
+            {
+                _pState = (b == '\\' || b == 0x18 || b == 0x1A) ? ParseState.Normal : ParseState.Dcs;
+                return;
+            }
+            if (_pState == ParseState.StringIgnore)
+            {
+                if (b == 0x9C || b == 0x18 || b == 0x1A) _pState = ParseState.Normal;
+                else if (b == 0x1B) _pState = ParseState.StringIgnoreEsc;
+                return;
+            }
+            if (_pState == ParseState.StringIgnoreEsc)
+            {
+                _pState = (b == '\\' || b == 0x18 || b == 0x1A) ? ParseState.Normal : ParseState.StringIgnore;
+                return;
+            }
+
+            // Anywhere rules per DEC VT100/VT220/VT500 state machine:
+            // CAN (0x18) and SUB (0x1A) abort any active escape/CSI sequence immediately.
+            if (b == 0x18 || b == 0x1A)
+            {
+                _pState = ParseState.Normal;
+                _escInter.Clear();
+                _csiBuf.Clear();
+                _csiInter.Clear();
+                _csiPrefix = '\0';
+                return;
+            }
+
+            // ESC (0x1B) always begins a fresh escape sequence (even mid-CSI).
+            if (b == 0x1B)
+            {
+                _escInter.Clear();
+                _pState = _vt52Mode ? ParseState.Vt52Esc : ParseState.Esc;
+                return;
+            }
+
+            // VT52 sub-mode states
+            if (_pState == ParseState.Vt52Esc)
+            {
+                HandleVt52Esc((char)b);
+                return;
+            }
+            if (_pState == ParseState.Vt52CupRow)
+            {
+                _vt52PendingRow = b - 32;
+                _pState = ParseState.Vt52CupCol;
+                return;
+            }
+            if (_pState == ParseState.Vt52CupCol)
+            {
+                int col = b - 32;
+                if (_vt52PendingRow >= 0 && _vt52PendingRow < _rows)
+                    _curRow = _vt52PendingRow;
+                if (col >= 0 && col < EffectiveColsForRow(_curRow))
+                    _curCol = col;
+                _pendingWrap = false;
                 _pState = ParseState.Normal;
                 return;
             }
-            if (_pState == ParseState.EscHash)
+
+            // C0 control characters execute immediately EVEN inside ESC / CSI per DEC VT spec!
+            if (b < 0x20)
             {
-                if (ch == '8') // DECALN — fill screen with 'E'
-                {
-                    for (int i = 0; i < _cells.Length; i++)
-                        _cells[i] = new VtCell { Char = 'E', FgColor = 0, BgColor = 0, Attr = 0 };
-                    _curRow = 0;
-                    _curCol = 0;
-                    _pendingWrap = false;
-                }
-                // ESC # 3/4/5/6 (DECDHL/DECSWL/DECDWL) consumed cleanly
-                _pState = ParseState.Normal;
+                ExecuteC0(b);
                 return;
             }
+
+            // DEL (0x7F) is always ignored on receive in VT100/VT220
+            if (b == 0x7F) return;
+
+            // 8-bit C1 control characters (0x80..0x9F) in ANSI / VT220 mode
+            if (!_vt52Mode && b >= 0x80 && b <= 0x9F)
+            {
+                ExecuteC1(b);
+                return;
+            }
+
+            // Active ESC / CSI states
             if (_pState == ParseState.Esc)
             {
-                HandleEscChar(ch);
+                if (b >= 0x20 && b <= 0x2F)
+                {
+                    _escInter.Append((char)b);
+                    _pState = ParseState.EscIntermediate;
+                    return;
+                }
+                HandleEscFinal((char)b);
                 return;
             }
+
+            if (_pState == ParseState.EscIntermediate)
+            {
+                if (b >= 0x20 && b <= 0x2F)
+                {
+                    if (_escInter.Length < 4) _escInter.Append((char)b);
+                    return;
+                }
+                HandleEscIntermediateFinal(_escInter.ToString(), (char)b);
+                _escInter.Clear();
+                _pState = ParseState.Normal;
+                return;
+            }
+
             if (_pState == ParseState.Csi)
             {
-                if (ch >= 0x40 && ch <= 0x7E)
+                if (b >= 0x40 && b <= 0x7E)
                 {
-                    HandleCsi(_csiBuf.ToString(), ch);
+                    HandleCsi(_csiPrefix, _csiBuf.ToString(), _csiInter.ToString(), (char)b);
                     _pState = ParseState.Normal;
                 }
-                else if (ch == '\x1b')
+                else if (b >= 0x3C && b <= 0x3F) // Private/secondary prefix: '<', '=', '>', '?'
                 {
-                    _pState = ParseState.Esc;
+                    if (_csiBuf.Length == 0 && _csiInter.Length == 0 && _csiPrefix == '\0')
+                        _csiPrefix = (char)b;
                 }
-                else
+                else if (b >= 0x30 && b <= 0x3B) // Parameter bytes: '0'..'9', ':', ';'
                 {
-                    _csiBuf.Append(ch);
+                    if (_csiBuf.Length < 64) _csiBuf.Append((char)b);
+                }
+                else if (b >= 0x20 && b <= 0x2F) // Intermediate bytes: ' ', '!', '"', '$', '\'', '*'
+                {
+                    if (_csiInter.Length < 4) _csiInter.Append((char)b);
                 }
                 return;
             }
 
-            // VT220 8-bit C1 control characters
-            if (ch == '\x9b') { _csiBuf.Clear(); _pState = ParseState.Csi; return; }
-            if (ch == '\x84') { LineFeed(); return; }
-            if (ch == '\x85') { _curCol = 0; _pendingWrap = false; LineFeed(); return; }
-            if (ch == '\x8d') { ReverseIndex(); return; }
-
-            // Normal state control characters
-            switch (ch)
-            {
-                case '\x1b':
-                    _pState = ParseState.Esc;
-                    return;
-                case '\r':
-                    _curCol = 0;
-                    _pendingWrap = false;
-                    return;
-                case '\n':
-                case '\v':
-                case '\f':
-                    if (_newLineMode) _curCol = 0;
-                    LineFeed();
-                    return;
-                case '\b':
-                    if (_curCol > 0) _curCol--;
-                    _pendingWrap = false;
-                    return;
-                case '\t':
-                {
-                    _pendingWrap = false;
-                    int next = _curCol + 1;
-                    while (next < _cols - 1 && (_tabStops == null || next >= _tabStops.Length || !_tabStops[next]))
-                        next++;
-                    _curCol = Math.Min(_cols - 1, next);
-                    return;
-                }
-                case '\x0e': // SO — Shift Out (select G1)
-                    _useG1Shift = true;
-                    return;
-                case '\x0f': // SI — Shift In (select G0)
-                    _useG1Shift = false;
-                    return;
-                case '\a':
-                case '\0':
-                case '\x7f': // DEL is ignored on receive per DEC VT100/VT220 spec
-                    return;
-            }
-
-            if (ch < 0x20) return;
-
-            if (_pendingWrap)
-            {
-                if (_autoWrap)
-                {
-                    _curCol = 0;
-                    LineFeed();
-                }
-                _pendingWrap = false;
-            }
-
-            if (_insertMode)
-            {
-                int rowStart = _curRow * _cols;
-                for (int c = _cols - 1; c > _curCol; c--)
-                    _cells[rowStart + c] = _cells[rowStart + c - 1];
-            }
-
-            bool decGfx = _useG1Shift ? _useDecGraphicsG1 : _useDecGraphicsG0;
-            char drawCh = decGfx ? MapDecSpecialGraphics(ch) : ch;
-            _cells[_curRow * _cols + _curCol] = new VtCell
-            {
-                Char = drawCh,
-                FgColor = _curFg,
-                BgColor = _curBg,
-                Attr = _curAttr
-            };
-
-            if (_curCol >= _cols - 1)
-                _pendingWrap = true;
-            else
-                _curCol++;
+            // Normal graphic character (GL 0x20..0x7E or GR 0xA0..0xFF)
+            WriteGraphicByte(b);
         }
 
-        private void HandleEscChar(char ch)
+        private void ExecuteC0(byte b)
+        {
+            switch (b)
+            {
+                case 0x05: // ENQ — Answerback / INQ
+                    SendAnswerback();
+                    break;
+                case 0x07: // BEL
+                    break;
+                case 0x08: // BS
+                    if (_curCol > 0) _curCol--;
+                    _pendingWrap = false;
+                    break;
+                case 0x09: // HT
+                {
+                    _pendingWrap = false;
+                    int maxCol = EffectiveColsForRow(_curRow) - 1;
+                    int next = _curCol + 1;
+                    while (next < maxCol && (_tabStops == null || next >= _tabStops.Length || !_tabStops[next]))
+                        next++;
+                    _curCol = Math.Min(maxCol, next);
+                    break;
+                }
+                case 0x0A: // LF
+                case 0x0B: // VT
+                case 0x0C: // FF
+                    if (_newLineMode) _curCol = 0;
+                    LineFeed();
+                    break;
+                case 0x0D: // CR
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    break;
+                case 0x0E: // SO — Shift Out (GL = G1)
+                    _glIndex = 1;
+                    break;
+                case 0x0F: // SI — Shift In (GL = G0)
+                    _glIndex = 0;
+                    break;
+                // XON (0x11), XOFF (0x13), NUL (0x00), etc. ignored cleanly
+            }
+        }
+
+        private void ExecuteC1(byte b)
+        {
+            switch (b)
+            {
+                case 0x84: // IND
+                    LineFeed();
+                    break;
+                case 0x85: // NEL
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    LineFeed();
+                    break;
+                case 0x88: // HTS
+                    if (_tabStops != null && _curCol >= 0 && _curCol < _tabStops.Length)
+                        _tabStops[_curCol] = true;
+                    break;
+                case 0x8D: // RI
+                    ReverseIndex();
+                    break;
+                case 0x8E: // SS2
+                    _singleShift = 2;
+                    break;
+                case 0x8F: // SS3
+                    _singleShift = 3;
+                    break;
+                case 0x90: // DCS
+                    _pState = ParseState.Dcs;
+                    break;
+                case 0x98: // SOS
+                case 0x9E: // PM
+                case 0x9F: // APC
+                    _pState = ParseState.StringIgnore;
+                    break;
+                case 0x9B: // CSI
+                    EnterCsi();
+                    break;
+                case 0x9C: // ST
+                    _pState = ParseState.Normal;
+                    break;
+                case 0x9D: // OSC
+                    _pState = ParseState.Osc;
+                    break;
+            }
+        }
+
+        private void EnterCsi()
+        {
+            _csiBuf.Clear();
+            _csiInter.Clear();
+            _csiPrefix = '\0';
+            _pState = ParseState.Csi;
+        }
+
+        private void HandleEscFinal(char ch)
         {
             switch (ch)
             {
-                case '[':
-                    _csiBuf.Clear();
-                    _pState = ParseState.Csi;
+                case '[': // CSI
+                    EnterCsi();
                     return;
-                case ']':
+                case ']': // OSC
                     _pState = ParseState.Osc;
                     return;
-                case '#':
-                    _pState = ParseState.EscHash;
+                case 'P': // DCS
+                    _pState = ParseState.Dcs;
                     return;
-                case '(':
-                case ')':
-                case '*':
-                case '+':
-                    _charsetSlot = ch;
-                    _pState = ParseState.EscCharset;
+                case 'X': // SOS
+                case '^': // PM
+                case '_': // APC
+                    _pState = ParseState.StringIgnore;
                     return;
                 case 'D': // IND
                     LineFeed();
@@ -582,12 +846,18 @@ namespace BullPen.Vt
                     _pendingWrap = false;
                     LineFeed();
                     break;
-                case 'H': // HTS (Horizontal Tab Set)
+                case 'H': // HTS
                     if (_tabStops != null && _curCol >= 0 && _curCol < _tabStops.Length)
                         _tabStops[_curCol] = true;
                     break;
-                case 'M': // RI (Reverse Index)
+                case 'M': // RI
                     ReverseIndex();
+                    break;
+                case 'N': // SS2
+                    _singleShift = 2;
+                    break;
+                case 'O': // SS3
+                    _singleShift = 3;
                     break;
                 case '7': // DECSC
                     SaveCursorState();
@@ -601,85 +871,435 @@ namespace BullPen.Vt
                 case '>': // DECKPNM (Normal Keypad)
                     _appKeypad = false;
                     break;
-                case 'Z': // DECID (legacy VT100 identify)
-                {
-                    string da = TerminalType == "VT100" ? "\x1b[?1;2c" : "\x1b[?62;1;2;6;7;8;9c";
-                    SendRaw(Encoding.ASCII.GetBytes(da));
+                case 'Z': // DECID (legacy VT100/VT220 identify)
+                    SendPrimaryDa();
                     break;
-                }
-                case 'c': // RIS
+                case 'c': // RIS (Hard Reset)
                     ResetTerminal(_cols, _rows);
+                    break;
+                case 'n': // LS2 (GL = G2)
+                    _glIndex = 2;
+                    break;
+                case 'o': // LS3 (GL = G3)
+                    _glIndex = 3;
+                    break;
+                case '~': // LS1R (GR = G1)
+                    _grIndex = 1;
+                    break;
+                case '}': // LS2R (GR = G2)
+                    _grIndex = 2;
+                    break;
+                case '|': // LS3R (GR = G3)
+                    _grIndex = 3;
+                    break;
+                case '\\': // ST
                     break;
             }
             _pState = ParseState.Normal;
+        }
+
+        private void HandleEscIntermediateFinal(string inter, char ch)
+        {
+            if (inter == " ")
+            {
+                if (ch == 'F') _send8BitC1 = false;      // S7C1T — 7-bit C1 transmission
+                else if (ch == 'G') _send8BitC1 = true;  // S8C1T — 8-bit C1 transmission
+                return;
+            }
+
+            if (inter == "#")
+            {
+                switch (ch)
+                {
+                    case '3': // DECDHL — Double-Height Top Half
+                        _lineAttrs[_curRow] = LineAttrDoubleTop;
+                        ClampCursorToRowWidth();
+                        break;
+                    case '4': // DECDHL — Double-Height Bottom Half
+                        _lineAttrs[_curRow] = LineAttrDoubleBottom;
+                        ClampCursorToRowWidth();
+                        break;
+                    case '5': // DECSWL — Single-Width Single-Height
+                        _lineAttrs[_curRow] = LineAttrNormal;
+                        break;
+                    case '6': // DECDWL — Double-Width Single-Height
+                        _lineAttrs[_curRow] = LineAttrDoubleWidth;
+                        ClampCursorToRowWidth();
+                        break;
+                    case '8': // DECALN — Screen Alignment Pattern ('E')
+                        Array.Clear(_lineAttrs, 0, _lineAttrs.Length);
+                        for (int i = 0; i < _cells.Length; i++)
+                            _cells[i] = new VtCell { Char = 'E', FgColor = 0, BgColor = 0, Attr = 0 };
+                        _scrollTop = 0;
+                        _scrollBottom = _rows - 1;
+                        _originMode = false;
+                        _curRow = 0;
+                        _curCol = 0;
+                        _pendingWrap = false;
+                        break;
+                }
+                return;
+            }
+
+            // Character set designation: ESC ( / ) / * / + <designator>
+            if (inter.Length >= 1 && (inter[0] == '(' || inter[0] == ')' || inter[0] == '*' || inter[0] == '+'))
+            {
+                int slot = inter[0] switch
+                {
+                    '(' => 0,
+                    ')' => 1,
+                    '*' => 2,
+                    '+' => 3,
+                    _ => 0
+                };
+                if (inter.Length == 2 && inter[1] == '%')
+                {
+                    // ESC ( % 5 = DEC Supplemental
+                    _gSets[slot] = ch == '5' ? Charset.DecSupplemental : Charset.UsAscii;
+                }
+                else
+                {
+                    _gSets[slot] = ch switch
+                    {
+                        '0' => Charset.DecSpecialGraphics,
+                        '2' => Charset.DecSpecialGraphics,
+                        'A' => Charset.Uk,
+                        '<' => Charset.DecSupplemental,
+                        _   => Charset.UsAscii
+                    };
+                }
+            }
+        }
+
+        private void HandleVt52Esc(char ch)
+        {
+            switch (ch)
+            {
+                case 'A': // Cursor Up
+                    if (_curRow > 0) _curRow--;
+                    _pendingWrap = false;
+                    break;
+                case 'B': // Cursor Down
+                    if (_curRow < _rows - 1) _curRow++;
+                    _pendingWrap = false;
+                    break;
+                case 'C': // Cursor Right
+                    if (_curCol < EffectiveColsForRow(_curRow) - 1) _curCol++;
+                    _pendingWrap = false;
+                    break;
+                case 'D': // Cursor Left
+                    if (_curCol > 0) _curCol--;
+                    _pendingWrap = false;
+                    break;
+                case 'F': // Enter VT52 Graphics mode
+                    _vt52Graphics = true;
+                    break;
+                case 'G': // Exit VT52 Graphics mode
+                    _vt52Graphics = false;
+                    break;
+                case 'H': // Cursor Home
+                    _curRow = 0;
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    break;
+                case 'I': // Reverse Line Feed
+                    ReverseIndex();
+                    break;
+                case 'J': // Erase to End of Screen
+                {
+                    int curIdx = _curRow * _cols + _curCol;
+                    ClearCells(curIdx, _cells.Length - curIdx);
+                    for (int r = _curRow + 1; r < _rows; r++) _lineAttrs[r] = LineAttrNormal;
+                    break;
+                }
+                case 'K': // Erase to End of Line
+                    ClearCells(_curRow * _cols + _curCol, _cols - _curCol);
+                    break;
+                case 'Y': // Direct Cursor Address (ESC Y <row+32> <col+32>)
+                    _pState = ParseState.Vt52CupRow;
+                    return;
+                case 'Z': // Identify (VT100/VT220 in VT52 mode -> ESC / Z)
+                    SendRaw(Encoding.ASCII.GetBytes("\x1b/Z"));
+                    break;
+                case '=': // Enter Alternate Keypad Mode
+                    _appKeypad = true;
+                    break;
+                case '>': // Exit Alternate Keypad Mode
+                    _appKeypad = false;
+                    break;
+                case '<': // Exit VT52 Mode -> Enter ANSI Mode
+                    _vt52Mode = false;
+                    _vt52Graphics = false;
+                    break;
+            }
+            _pState = ParseState.Normal;
+        }
+
+        private void WriteGraphicByte(byte b)
+        {
+            char drawCh;
+            if (_vt52Mode)
+            {
+                char raw = (char)(b & 0x7F);
+                drawCh = (_vt52Graphics && raw >= 0x5E && raw <= 0x7E) ? MapVt52Graphics(raw) : raw;
+            }
+            else if (b >= 0xA0)
+            {
+                int setIdx = _singleShift >= 0 ? _singleShift : _grIndex;
+                _singleShift = -1;
+                drawCh = MapCharsetChar((char)(b & 0x7F), _gSets[setIdx], isGr: true);
+            }
+            else
+            {
+                int setIdx = _singleShift >= 0 ? _singleShift : _glIndex;
+                _singleShift = -1;
+                drawCh = MapCharsetChar((char)b, _gSets[setIdx], isGr: false);
+            }
+
+            _lastGraphicChar = drawCh;
+            PutChar(drawCh);
+        }
+
+        private void PutChar(char drawCh)
+        {
+            int maxCol = EffectiveColsForRow(_curRow) - 1;
+            if (_pendingWrap)
+            {
+                if (_autoWrap)
+                {
+                    _curCol = 0;
+                    LineFeed();
+                    maxCol = EffectiveColsForRow(_curRow) - 1;
+                }
+                _pendingWrap = false;
+            }
+
+            if (_curCol > maxCol) _curCol = maxCol;
+
+            if (_insertMode)
+            {
+                int rowStart = _curRow * _cols;
+                for (int c = maxCol; c > _curCol; c--)
+                    _cells[rowStart + c] = _cells[rowStart + c - 1];
+            }
+
+            byte cellAttr = _curAttr;
+            if (_protectedWrite) cellAttr |= AttrProtected;
+
+            _cells[_curRow * _cols + _curCol] = new VtCell
+            {
+                Char = drawCh,
+                FgColor = _curFg,
+                BgColor = _curBg,
+                Attr = cellAttr
+            };
+
+            if (_curCol >= maxCol)
+                _pendingWrap = true;
+            else
+                _curCol++;
+        }
+
+        private int EffectiveColsForRow(int row)
+        {
+            if (row >= 0 && row < _lineAttrs.Length && _lineAttrs[row] != LineAttrNormal)
+                return Math.Max(1, _cols / 2);
+            return _cols;
+        }
+
+        private void ClampCursorToRowWidth()
+        {
+            int maxCol = EffectiveColsForRow(_curRow) - 1;
+            if (_curCol > maxCol) _curCol = maxCol;
+            _pendingWrap = false;
         }
 
         private void SaveCursorState()
         {
             _savedRow = _curRow; _savedCol = _curCol;
             _savedFg = _curFg; _savedBg = _curBg; _savedAttr = _curAttr;
-            _savedOrigin = _originMode; _savedDecG0 = _useDecGraphicsG0;
-            _savedDecG1 = _useDecGraphicsG1; _savedG1Shift = _useG1Shift;
+            _savedOrigin = _originMode; _savedAutoWrap = _autoWrap; _savedProtected = _protectedWrite;
+            Array.Copy(_gSets, _savedGSets, 4);
+            _savedGlIndex = _glIndex; _savedGrIndex = _grIndex;
         }
 
         private void RestoreCursorState()
         {
             _curRow = Math.Clamp(_savedRow, 0, _rows - 1);
-            _curCol = Math.Clamp(_savedCol, 0, _cols - 1);
-            _curFg = _savedFg; _curBg = _savedBg;
-            _curAttr = _savedAttr;
-            _originMode = _savedOrigin; _useDecGraphicsG0 = _savedDecG0;
-            _useDecGraphicsG1 = _savedDecG1; _useG1Shift = _savedG1Shift;
+            _curCol = Math.Clamp(_savedCol, 0, EffectiveColsForRow(_curRow) - 1);
+            _curFg = _savedFg; _curBg = _savedBg; _curAttr = _savedAttr;
+            _originMode = _savedOrigin; _autoWrap = _savedAutoWrap; _protectedWrite = _savedProtected;
+            Array.Copy(_savedGSets, _gSets, 4);
+            _glIndex = _savedGlIndex; _grIndex = _savedGrIndex;
+            _singleShift = -1;
             _pendingWrap = false;
         }
 
-        private void HandleCsi(string rawParams, char cmd)
+        private void SetAlternateScreen(bool enable, bool saveCursor)
         {
-            bool decPrivate = rawParams.StartsWith("?");
-            bool secondaryPrefix = rawParams.StartsWith(">");
-            string clean = (decPrivate || secondaryPrefix) ? rawParams.Substring(1) : rawParams;
-            int[] p = ParseParams(clean);
+            if (enable)
+            {
+                if (saveCursor) SaveCursorState();
+                if (!_usingAltScreen)
+                {
+                    _mainScreenBackup = (VtCell[])_cells.Clone();
+                    _mainLineAttrsBackup = (byte[])_lineAttrs.Clone();
+                    _mainSavedRow = _curRow;
+                    _mainSavedCol = _curCol;
+                    _usingAltScreen = true;
+                }
+                ClearCells(0, _cells.Length);
+                Array.Clear(_lineAttrs, 0, _lineAttrs.Length);
+                _curRow = 0;
+                _curCol = 0;
+                _pendingWrap = false;
+            }
+            else
+            {
+                if (_usingAltScreen && _mainScreenBackup != null)
+                {
+                    if (_mainScreenBackup.Length == _cells.Length)
+                        Array.Copy(_mainScreenBackup, _cells, _cells.Length);
+                    if (_mainLineAttrsBackup != null && _mainLineAttrsBackup.Length == _lineAttrs.Length)
+                        Array.Copy(_mainLineAttrsBackup, _lineAttrs, _lineAttrs.Length);
+                    _curRow = Math.Clamp(_mainSavedRow, 0, _rows - 1);
+                    _curCol = Math.Clamp(_mainSavedCol, 0, EffectiveColsForRow(_curRow) - 1);
+                    _usingAltScreen = false;
+                    _mainScreenBackup = null;
+                    _mainLineAttrsBackup = null;
+                }
+                if (saveCursor) RestoreCursorState();
+                _pendingWrap = false;
+            }
+        }
+
+        private void HandleCsi(char prefix, string rawParams, string inter, char cmd)
+        {
+            int[] p = ParseParams(rawParams);
             int P(int idx, int def) => (idx < p.Length && p[idx] > 0) ? p[idx] : def;
             int P0(int idx, int def) => (idx < p.Length && p[idx] >= 0) ? p[idx] : def;
 
-            if (secondaryPrefix)
+            // CSI with intermediate bytes ('!', '"', etc.)
+            if (!string.IsNullOrEmpty(inter))
             {
-                if (cmd == 'c') // Secondary DA (VT220 = >1;10;0c)
-                    SendRaw(Encoding.ASCII.GetBytes(TerminalType == "VT100" ? "\x1b[>0;10;0c" : "\x1b[>1;10;0c"));
+                if (inter == "!" && cmd == 'p') // DECSTR — Soft Terminal Reset
+                {
+                    SoftReset();
+                }
+                else if (inter == "\"" && cmd == 'p') // DECSCL — Select Conformance Level
+                {
+                    int level = P(0, 62);
+                    int c1Mode = p.Length > 1 ? p[1] : 0;
+                    SoftReset();
+                    if (level <= 61)
+                        _send8BitC1 = false; // VT100 7-bit mode
+                    else
+                        _send8BitC1 = (c1Mode != 1); // 1 = 7-bit C1, 0 or 2 = 8-bit C1
+                }
+                else if (inter == "\"" && cmd == 'q') // DECSCA — Select Character Protection Attribute
+                {
+                    int mode = P0(0, 0);
+                    _protectedWrite = (mode == 1);
+                }
                 return;
             }
 
-            if (decPrivate)
+            // Secondary DA (CSI > c)
+            if (prefix == '>')
             {
-                if (cmd == 'n') // DECXCPR (?6n)
+                if (cmd == 'c')
                 {
-                    if (P0(0, 0) == 6)
+                    bool isVt100 = string.Equals(TerminalType, "VT100", StringComparison.OrdinalIgnoreCase);
+                    SendCsiReply(isVt100 ? ">0;10;0c" : ">1;10;0c");
+                }
+                return;
+            }
+
+            // DEC Private CSI (CSI ? ...)
+            if (prefix == '?')
+            {
+                if (cmd == 'n') // DECDSR (?6n, ?15n, ?25n, ?26n)
+                {
+                    int q = P0(0, 0);
+                    switch (q)
                     {
-                        int rptRow = _originMode ? (_curRow - _scrollTop + 1) : (_curRow + 1);
-                        SendRaw(Encoding.ASCII.GetBytes($"\x1b[?{rptRow};{_curCol + 1}R"));
+                        case 6: // DECXCPR
+                        {
+                            int rptRow = _originMode ? (_curRow - _scrollTop + 1) : (_curRow + 1);
+                            SendCsiReply($"?{rptRow};{_curCol + 1}R");
+                            break;
+                        }
+                        case 15: // Printer Status -> No printer
+                            SendCsiReply("?13n");
+                            break;
+                        case 25: // UDK Status -> Unlocked
+                            SendCsiReply("?20n");
+                            break;
+                        case 26: // Keyboard Dialect -> North American
+                            SendCsiReply("?27;1n");
+                            break;
                     }
                     return;
                 }
-                bool set = cmd == 'h';
+
+                if (cmd == 'J') // DECSED — Selective Erase in Display
+                {
+                    int m = P0(0, 0);
+                    int curIdx = _curRow * _cols + _curCol;
+                    if (m == 0) ClearCellsSelective(curIdx, _cells.Length - curIdx);
+                    else if (m == 1) ClearCellsSelective(0, curIdx + 1);
+                    else if (m == 2) ClearCellsSelective(0, _cells.Length);
+                    return;
+                }
+
+                if (cmd == 'K') // DECSEL — Selective Erase in Line
+                {
+                    int m = P0(0, 0);
+                    int rowStart = _curRow * _cols;
+                    if (m == 0) ClearCellsSelective(rowStart + _curCol, _cols - _curCol);
+                    else if (m == 1) ClearCellsSelective(rowStart, _curCol + 1);
+                    else if (m == 2) ClearCellsSelective(rowStart, _cols);
+                    return;
+                }
+
                 if (cmd == 'h' || cmd == 'l')
                 {
+                    bool set = cmd == 'h';
                     foreach (int mode in p)
                     {
                         switch (mode)
                         {
-                            case 1: _appCursorKeys = set; break;
-                            case 3: // DECCOLM 132 / 80 column switch
-                                ResetTerminal(set ? 132 : 80, _rows);
+                            case 1: _appCursorKeys = set; break; // DECCKM
+                            case 2: // DECANM — Reset enters VT52 mode
+                                if (!set) { _vt52Mode = true; _vt52Graphics = false; }
                                 break;
-                            case 5: _reverseScreen = set; break;
-                            case 6: _originMode = set; _curRow = _originMode ? _scrollTop : 0; _curCol = 0; _pendingWrap = false; break;
-                            case 7: _autoWrap = set; break;
-                            case 25: _cursorVisible = set; break; // DECTCEM Show/Hide Cursor
+                            case 3: // DECCOLM — 132 / 80 column switch
+                                ApplyDeccolm(set ? 132 : 80);
+                                break;
+                            case 5: _reverseScreen = set; break; // DECSCNM
+                            case 6: // DECOM — Origin Mode
+                                _originMode = set;
+                                _curRow = _originMode ? _scrollTop : 0;
+                                _curCol = 0;
+                                _pendingWrap = false;
+                                break;
+                            case 7: _autoWrap = set; break; // DECAWM
+                            case 25: _cursorVisible = set; break; // DECTCEM
+                            case 47:
+                            case 1047:
+                                SetAlternateScreen(set, saveCursor: false);
+                                break;
+                            case 1049:
+                                SetAlternateScreen(set, saveCursor: true);
+                                break;
+                            // Modes 4 (DECSCLM), 8 (DECARM), 12, 42 (DECNRCM), etc. accepted cleanly
                         }
                     }
                 }
                 return;
             }
+
+            if (prefix != '\0') return;
 
             switch (cmd)
             {
@@ -687,18 +1307,26 @@ namespace BullPen.Vt
                 {
                     int limit = _curRow >= _scrollTop ? _scrollTop : 0;
                     _curRow = Math.Max(limit, _curRow - P(0, 1));
-                    _pendingWrap = false;
+                    ClampCursorToRowWidth();
                     break;
                 }
                 case 'B': // CUD — clamp at scrollBottom only if starting inside/above scrollBottom
+                case 'e': // VPR
                 {
                     int limit = _curRow <= _scrollBottom ? _scrollBottom : _rows - 1;
                     _curRow = Math.Min(limit, _curRow + P(0, 1));
-                    _pendingWrap = false;
+                    ClampCursorToRowWidth();
                     break;
                 }
-                case 'C': _curCol = Math.Min(_cols - 1, _curCol + P(0, 1)); _pendingWrap = false; break;
-                case 'D': _curCol = Math.Max(0, _curCol - P(0, 1)); _pendingWrap = false; break;
+                case 'C': // CUF
+                case 'a': // HPR
+                    _curCol = Math.Min(EffectiveColsForRow(_curRow) - 1, _curCol + P(0, 1));
+                    _pendingWrap = false;
+                    break;
+                case 'D': // CUB
+                    _curCol = Math.Max(0, _curCol - P(0, 1));
+                    _pendingWrap = false;
+                    break;
                 case 'E': // CNL — Cursor Next Line
                 {
                     int limit = _curRow <= _scrollBottom ? _scrollBottom : _rows - 1;
@@ -716,8 +1344,8 @@ namespace BullPen.Vt
                     break;
                 }
                 case 'G': // CHA — Cursor Horizontal Absolute
-                case '`':
-                    _curCol = Math.Clamp(P(0, 1) - 1, 0, _cols - 1);
+                case '`': // HPA
+                    _curCol = Math.Clamp(P(0, 1) - 1, 0, EffectiveColsForRow(_curRow) - 1);
                     _pendingWrap = false;
                     break;
                 case 'd': // VPA — Vertical Position Absolute
@@ -727,7 +1355,7 @@ namespace BullPen.Vt
                         _curRow = Math.Clamp(_scrollTop + r, _scrollTop, _scrollBottom);
                     else
                         _curRow = Math.Clamp(r, 0, _rows - 1);
-                    _pendingWrap = false;
+                    ClampCursorToRowWidth();
                     break;
                 }
                 case 'H': // CUP
@@ -739,17 +1367,62 @@ namespace BullPen.Vt
                         _curRow = Math.Clamp(_scrollTop + r, _scrollTop, _scrollBottom);
                     else
                         _curRow = Math.Clamp(r, 0, _rows - 1);
-                    _curCol = Math.Clamp(c, 0, _cols - 1);
+                    _curCol = Math.Clamp(c, 0, EffectiveColsForRow(_curRow) - 1);
                     _pendingWrap = false;
+                    break;
+                }
+                case 'I': // CHT — Cursor Horizontal Tabulation forward
+                {
+                    int n = P(0, 1);
+                    int maxCol = EffectiveColsForRow(_curRow) - 1;
+                    for (int k = 0; k < n && _curCol < maxCol; k++)
+                    {
+                        int next = _curCol + 1;
+                        while (next < maxCol && (_tabStops == null || next >= _tabStops.Length || !_tabStops[next]))
+                            next++;
+                        _curCol = Math.Min(maxCol, next);
+                    }
+                    _pendingWrap = false;
+                    break;
+                }
+                case 'Z': // CBT — Cursor Backward Tabulation
+                {
+                    int n = P(0, 1);
+                    for (int k = 0; k < n && _curCol > 0; k++)
+                    {
+                        int prev = _curCol - 1;
+                        while (prev > 0 && (_tabStops == null || prev >= _tabStops.Length || !_tabStops[prev]))
+                            prev--;
+                        _curCol = Math.Max(0, prev);
+                    }
+                    _pendingWrap = false;
+                    break;
+                }
+                case 'b': // REP — Repeat Preceding Graphic Character
+                {
+                    int n = Math.Clamp(P(0, 1), 1, _cols * _rows);
+                    for (int k = 0; k < n; k++) PutChar(_lastGraphicChar);
                     break;
                 }
                 case 'J': // Erase Display (ED)
                 {
                     int m = P0(0, 0);
                     int curIdx = _curRow * _cols + _curCol;
-                    if (m == 0) ClearCells(curIdx, _cells.Length - curIdx);
-                    else if (m == 1) ClearCells(0, curIdx + 1);
-                    else if (m == 2 || m == 3) ClearCells(0, _cells.Length);
+                    if (m == 0)
+                    {
+                        ClearCells(curIdx, _cells.Length - curIdx);
+                        for (int r = _curRow + 1; r < _rows; r++) _lineAttrs[r] = LineAttrNormal;
+                    }
+                    else if (m == 1)
+                    {
+                        ClearCells(0, curIdx + 1);
+                        for (int r = 0; r < _curRow; r++) _lineAttrs[r] = LineAttrNormal;
+                    }
+                    else if (m == 2 || m == 3)
+                    {
+                        ClearCells(0, _cells.Length);
+                        Array.Clear(_lineAttrs, 0, _lineAttrs.Length);
+                    }
                     break;
                 }
                 case 'K': // Erase Line (EL)
@@ -792,16 +1465,18 @@ namespace BullPen.Vt
                 case 'P': // DCH — Delete Chars
                 {
                     int n = P(0, 1);
+                    int maxCol = EffectiveColsForRow(_curRow);
                     int rowStart = _curRow * _cols;
-                    for (int c = _curCol; c < _cols; c++)
-                        _cells[rowStart + c] = (c + n < _cols) ? _cells[rowStart + c + n] : BlankCell();
+                    for (int c = _curCol; c < maxCol; c++)
+                        _cells[rowStart + c] = (c + n < maxCol) ? _cells[rowStart + c + n] : BlankCell();
                     break;
                 }
                 case '@': // ICH — Insert Chars
                 {
                     int n = P(0, 1);
+                    int maxCol = EffectiveColsForRow(_curRow);
                     int rowStart = _curRow * _cols;
-                    for (int c = _cols - 1; c >= _curCol; c--)
+                    for (int c = maxCol - 1; c >= _curCol; c--)
                         _cells[rowStart + c] = (c - n >= _curCol) ? _cells[rowStart + c - n] : BlankCell();
                     break;
                 }
@@ -829,12 +1504,15 @@ namespace BullPen.Vt
                 case 'r': // DECSTBM Set Scroll Region
                 {
                     int top = Math.Clamp(P(0, 1) - 1, 0, _rows - 1);
-                    int bot = Math.Clamp(P(1, _rows) - 1, top, _rows - 1);
-                    _scrollTop = top;
-                    _scrollBottom = bot;
-                    _curRow = _originMode ? _scrollTop : 0;
-                    _curCol = 0;
-                    _pendingWrap = false;
+                    int bot = Math.Clamp(P(1, _rows) - 1, 0, _rows - 1);
+                    if (top < bot) // Per DEC VT100/VT220 spec, top must be strictly less than bottom
+                    {
+                        _scrollTop = top;
+                        _scrollBottom = bot;
+                        _curRow = _originMode ? _scrollTop : 0;
+                        _curCol = 0;
+                        _pendingWrap = false;
+                    }
                     break;
                 }
                 case 's': // ANSI Save Cursor (SCP)
@@ -847,20 +1525,24 @@ namespace BullPen.Vt
                     ApplySgr(p);
                     break;
                 case 'c': // Primary DA (Device Attributes)
-                {
-                    string da = TerminalType == "VT100" ? "\x1b[?1;2c" : "\x1b[?62;1;2;6;7;8;9c";
-                    SendRaw(Encoding.ASCII.GetBytes(da));
+                    if (P0(0, 0) == 0) SendPrimaryDa();
                     break;
-                }
                 case 'n': // DSR / CPR (Device Status Report)
                 {
                     int m = P0(0, 0);
-                    if (m == 5) SendRaw(Encoding.ASCII.GetBytes("\x1b[0n"));
+                    if (m == 5) SendCsiReply("0n");
                     else if (m == 6)
                     {
                         int rptRow = _originMode ? (_curRow - _scrollTop + 1) : (_curRow + 1);
-                        SendRaw(Encoding.ASCII.GetBytes($"\x1b[{rptRow};{_curCol + 1}R"));
+                        SendCsiReply($"{rptRow};{_curCol + 1}R");
                     }
+                    break;
+                }
+                case 'x': // DECREQTPARM (VT100 Terminal Parameters Request)
+                {
+                    int sol = P0(0, 0);
+                    if (sol == 0 || sol == 1)
+                        SendCsiReply($"{sol + 2};1;1;112;112;1;0x");
                     break;
                 }
             }
@@ -869,21 +1551,35 @@ namespace BullPen.Vt
         private void ApplySgr(int[] p)
         {
             if (p.Length == 0) { _curFg = 0; _curBg = 0; _curAttr = 0; return; }
-            foreach (int code in p)
+            for (int i = 0; i < p.Length; i++)
             {
+                int code = p[i];
                 if (code <= 0) { _curFg = 0; _curBg = 0; _curAttr = 0; }
                 else if (code == 1) _curAttr |= AttrBold;
                 else if (code == 2) _curAttr |= AttrDim;
                 else if (code == 4) _curAttr |= AttrUnderline;
-                else if (code == 5) _curAttr |= AttrBlink;
+                else if (code == 5 || code == 6) _curAttr |= AttrBlink;
                 else if (code == 7) _curAttr |= AttrReverse;
+                else if (code == 8) _curAttr |= AttrHidden;
                 else if (code == 22) _curAttr &= unchecked((byte)~(AttrBold | AttrDim));
                 else if (code == 24) _curAttr &= unchecked((byte)~AttrUnderline);
                 else if (code == 25) _curAttr &= unchecked((byte)~AttrBlink);
                 else if (code == 27) _curAttr &= unchecked((byte)~AttrReverse);
+                else if (code == 28) _curAttr &= unchecked((byte)~AttrHidden);
                 else if (code >= 30 && code <= 37) _curFg = (byte)(code - 30 + 1);
+                else if (code == 38 && i + 1 < p.Length)
+                {
+                    // Skip extended 256-color (38;5;n) or RGB (38;2;r;g;b) cleanly without triggering Blink/Dim
+                    if (p[i + 1] == 5) i += 2;
+                    else if (p[i + 1] == 2) i += 4;
+                }
                 else if (code == 39) _curFg = 0;
                 else if (code >= 40 && code <= 47) _curBg = (byte)(code - 40 + 1);
+                else if (code == 48 && i + 1 < p.Length)
+                {
+                    if (p[i + 1] == 5) i += 2;
+                    else if (p[i + 1] == 2) i += 4;
+                }
                 else if (code == 49) _curBg = 0;
                 else if (code >= 90 && code <= 97) _curFg = (byte)(code - 90 + 9);
                 else if (code >= 100 && code <= 107) _curBg = (byte)(code - 100 + 9);
@@ -912,16 +1608,26 @@ namespace BullPen.Vt
         {
             count = Math.Clamp(count, 1, bot - top + 1);
             for (int r = top; r <= bot - count; r++)
+            {
                 Array.Copy(_cells, (r + count) * _cols, _cells, r * _cols, _cols);
+                _lineAttrs[r] = _lineAttrs[r + count];
+            }
             ClearCells((bot - count + 1) * _cols, count * _cols);
+            for (int r = bot - count + 1; r <= bot; r++)
+                _lineAttrs[r] = LineAttrNormal;
         }
 
         private void ScrollDown(int top, int bot, int count)
         {
             count = Math.Clamp(count, 1, bot - top + 1);
             for (int r = bot; r >= top + count; r--)
+            {
                 Array.Copy(_cells, (r - count) * _cols, _cells, r * _cols, _cols);
+                _lineAttrs[r] = _lineAttrs[r - count];
+            }
             ClearCells(top * _cols, count * _cols);
+            for (int r = top; r < top + count; r++)
+                _lineAttrs[r] = LineAttrNormal;
         }
 
         private VtCell BlankCell() => new VtCell { Char = ' ', FgColor = _curFg, BgColor = _curBg, Attr = 0 };
@@ -931,6 +1637,16 @@ namespace BullPen.Vt
             int end = Math.Min(_cells.Length, start + count);
             for (int i = Math.Max(0, start); i < end; i++)
                 _cells[i] = new VtCell { Char = ' ', FgColor = 0, BgColor = 0, Attr = 0 };
+        }
+
+        private void ClearCellsSelective(int start, int count)
+        {
+            int end = Math.Min(_cells.Length, start + count);
+            for (int i = Math.Max(0, start); i < end; i++)
+            {
+                if ((_cells[i].Attr & AttrProtected) == 0)
+                    _cells[i] = new VtCell { Char = ' ', FgColor = 0, BgColor = 0, Attr = 0 };
+            }
         }
 
         private static int[] ParseParams(string s)
@@ -943,13 +1659,87 @@ namespace BullPen.Vt
             return res;
         }
 
+        private static char MapCharsetChar(char ch, Charset cs, bool isGr)
+        {
+            switch (cs)
+            {
+                case Charset.DecSpecialGraphics:
+                    return MapDecSpecialGraphics(ch);
+                case Charset.Uk:
+                    return ch == '#' ? '\u00A3' : ch;
+                case Charset.DecSupplemental:
+                    if (isGr || ch >= 0x20)
+                        return MapDecSupplemental((byte)((ch & 0x7F) | 0x80));
+                    return ch;
+                default:
+                    return ch;
+            }
+        }
+
         private static char MapDecSpecialGraphics(char ch) => ch switch
         {
-            'j' => '\u2518', 'k' => '\u2510', 'l' => '\u250C', 'm' => '\u2514',
-            'n' => '\u253C', 'q' => '\u2500', 't' => '\u251C', 'u' => '\u2524',
-            'v' => '\u2534', 'w' => '\u252C', 'x' => '\u2502',
-            'a' => '\u2592', 'f' => '\u00B0', 'g' => '\u00B1',
+            '_' => ' ',
+            '`' => '\u25C6', // diamond
+            'a' => '\u2592', // checkerboard
+            'b' => '\u2409', // HT
+            'c' => '\u240C', // FF
+            'd' => '\u240D', // CR
+            'e' => '\u240A', // LF
+            'f' => '\u00B0', // degree
+            'g' => '\u00B1', // plus/minus
+            'h' => '\u2424', // NL
+            'i' => '\u240B', // VT
+            'j' => '\u2518', // lower-right corner
+            'k' => '\u2510', // upper-right corner
+            'l' => '\u250C', // upper-left corner
+            'm' => '\u2514', // lower-left corner
+            'n' => '\u253C', // crossing lines
+            'o' => '\u23BA', // scan line 1
+            'p' => '\u23BB', // scan line 3
+            'q' => '\u2500', // horizontal line (scan line 5)
+            'r' => '\u23BC', // scan line 7
+            's' => '\u23BD', // scan line 9
+            't' => '\u251C', // left tee
+            'u' => '\u2524', // right tee
+            'v' => '\u2534', // bottom tee
+            'w' => '\u252C', // top tee
+            'x' => '\u2502', // vertical line
+            'y' => '\u2264', // <=
+            'z' => '\u2265', // >=
+            '{' => '\u03C0', // pi
+            '|' => '\u2260', // !=
+            '}' => '\u00A3', // UK pound
+            '~' => '\u00B7', // centered dot
             _ => ch
+        };
+
+        private static char MapVt52Graphics(char ch) => ch switch
+        {
+            '_' => ' ',
+            'a' => '\u2588',
+            'f' => '\u00B0',
+            'g' => '\u00B1',
+            'h' => '\u2192',
+            'k' => '\u2193',
+            'l' => '\u2500',
+            'm' => '\u2500',
+            'n' => '\u2500',
+            'o' => '\u23BA',
+            'p' => '\u23BB',
+            'q' => '\u2500',
+            'r' => '\u23BC',
+            's' => '\u23BD',
+            _ => ch
+        };
+
+        private static char MapDecSupplemental(byte b) => b switch
+        {
+            0xA8 => '\u00A4',
+            0xD7 => '\u0152',
+            0xDD => '\u0178',
+            0xF7 => '\u0153',
+            0xFD => '\u00FF',
+            _ => (char)b
         };
 
         public void Dispose() => Disconnect();

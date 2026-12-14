@@ -38,6 +38,8 @@ namespace BullPen.Vt
         private byte[] _bloomOut;
         private Image _image;
         private VtCell[] _snap;
+        private byte[] _lineAttrs;
+        private byte[] _rowScratch;
 
         private static readonly Dictionary<int, Dictionary<char, byte[]>> _glyphCache = new();
 
@@ -103,6 +105,7 @@ namespace BullPen.Vt
         {
             if (session == null) return;
             session.Snapshot(ref _snap, out int rows, out int cols, out int curRow, out int curCol, out bool revScreen);
+            session.SnapshotLineAttrs(ref _lineAttrs);
             EnsureDimensions(rows, cols);
 
             var glyphs = GetGlyphSet(_cellW);
@@ -112,7 +115,9 @@ namespace BullPen.Vt
 
             for (int r = 0; r < rows; r++)
             {
-                for (int c = 0; c < cols; c++)
+                byte lineAttr = (_lineAttrs != null && r < _lineAttrs.Length) ? _lineAttrs[r] : VtSession.LineAttrNormal;
+                int drawCols = lineAttr != VtSession.LineAttrNormal ? Math.Max(1, cols / 2) : cols;
+                for (int c = 0; c < drawCols; c++)
                 {
                     var cell = _snap[r * cols + c];
                     int x = c * _cellW;
@@ -122,6 +127,7 @@ namespace BullPen.Vt
                     bool dim = (cell.Attr & VtSession.AttrDim) != 0;
                     bool underline = (cell.Attr & VtSession.AttrUnderline) != 0;
                     bool blink = (cell.Attr & VtSession.AttrBlink) != 0;
+                    bool hidden = (cell.Attr & VtSession.AttrHidden) != 0;
                     bool rev = ((cell.Attr & VtSession.AttrReverse) != 0) ^ revScreen;
 
                     Rgb32 fg = ResolveFg(cell.FgColor, bold, dim);
@@ -145,15 +151,18 @@ namespace BullPen.Vt
                     }
 
                     char ch = cell.Char;
-                    if ((!blink || cursorVisible) && ch > ' ')
+                    if (!hidden && (!blink || cursorVisible) && ch > ' ')
                     {
                         if (!TryDrawBoxChar(ch, x, y, fg))
                             DrawGlyph(glyphs, ch, x, y, fg, bold);
                     }
 
-                    if (underline && (!blink || cursorVisible))
+                    if (!hidden && underline && (!blink || cursorVisible))
                         FillRect(x, y + CellH - 4, _cellW, 2, fg);
                 }
+
+                if (lineAttr != VtSession.LineAttrNormal)
+                    ScaleDoubleSizeRow(r, lineAttr);
             }
 
             // CRT phosphor bloom (additive separable blur) — runs before scanlines
@@ -330,9 +339,41 @@ namespace BullPen.Vt
             }
         }
 
+        private void ScaleDoubleSizeRow(int row, byte lineAttr)
+        {
+            int yTop = row * CellH;
+            int rowBytes = _texW * CellH * 4;
+            if (_rowScratch == null || _rowScratch.Length < rowBytes)
+                _rowScratch = new byte[rowBytes];
+
+            Buffer.BlockCopy(_rgba, yTop * _texW * 4, _rowScratch, 0, rowBytes);
+            int halfW = _texW / 2;
+
+            for (int dy = 0; dy < CellH; dy++)
+            {
+                int sy = lineAttr switch
+                {
+                    VtSession.LineAttrDoubleTop => dy / 2,
+                    VtSession.LineAttrDoubleBottom => (CellH / 2) + (dy / 2),
+                    _ => dy
+                };
+                int srcRowOff = sy * _texW * 4;
+                int dstRowOff = (yTop + dy) * _texW * 4;
+                for (int dx = 0; dx < _texW; dx++)
+                {
+                    int sx = Math.Min(halfW - 1, dx / 2);
+                    int s = srcRowOff + sx * 4;
+                    int d = dstRowOff + dx * 4;
+                    _rgba[d] = _rowScratch[s];
+                    _rgba[d + 1] = _rowScratch[s + 1];
+                    _rgba[d + 2] = _rowScratch[s + 2];
+                    _rgba[d + 3] = 255;
+                }
+            }
+        }
+
         private bool TryDrawBoxChar(char ch, int x, int y, Rgb32 col)
         {
-            if (ch < '\u2500' || ch > '\u253C') return false;
             int cx = x + _cellW / 2 - 1;
             int cy = y + CellH / 2 - 1;
             int rightW = _cellW - (_cellW / 2 - 1);
@@ -350,6 +391,27 @@ namespace BullPen.Vt
                 case '\u252C': FillRect(x, cy, _cellW, 2, col); FillRect(cx, cy, 2, botH, col); return true;
                 case '\u2534': FillRect(x, cy, _cellW, 2, col); FillRect(cx, y, 2, CellH / 2 + 1, col); return true;
                 case '\u253C': FillRect(x, cy, _cellW, 2, col); FillRect(cx, y, 2, CellH, col); return true;
+                case '\u23BA': FillRect(x, y + 3, _cellW, 2, col); return true;
+                case '\u23BB': FillRect(x, y + CellH / 4, _cellW, 2, col); return true;
+                case '\u23BC': FillRect(x, y + (CellH * 3) / 4, _cellW, 2, col); return true;
+                case '\u23BD': FillRect(x, y + CellH - 4, _cellW, 2, col); return true;
+                case '\u2588': FillRect(x, y, _cellW, CellH, col); return true;
+                case '\u00B7': FillRect(cx, cy, 3, 3, col); return true;
+                case '\u2592':
+                    for (int gy = 0; gy < CellH; gy += 2)
+                        for (int gx = (gy & 2); gx < _cellW; gx += 4)
+                            FillRect(x + gx, y + gy, 2, 2, col);
+                    return true;
+                case '\u25C6':
+                {
+                    int half = Math.Min(_cellW, CellH) / 2 - 2;
+                    for (int dy = -half; dy <= half; dy++)
+                    {
+                        int span = half - Math.Abs(dy);
+                        FillRect(cx - span, cy + dy, span * 2 + 2, 1, col);
+                    }
+                    return true;
+                }
             }
             return false;
         }

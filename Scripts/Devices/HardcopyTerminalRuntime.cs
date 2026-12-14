@@ -19,6 +19,8 @@ namespace BullPen.Devices
     {
         public int ColumnWidth { get; }
         public bool HasPaperTape { get; }
+        public string TerminalType => HasPaperTape ? "TTY33" : "LA120";
+        public string Answerback { get; set; }
         public bool UppercaseOnly { get; set; }
         public bool LocalEcho { get; set; } = false;
         public bool LocalMode { get; set; } = false; // LINE vs LOCAL (ASR-33 offline typing / tape punching)
@@ -55,6 +57,13 @@ namespace BullPen.Devices
         // Telnet IAC parser
         private enum TelnetState { Data, Iac, Will, Wont, Do, Dont, Sb, SbIac }
         private TelnetState _tState = TelnetState.Data;
+        private readonly List<byte> _sbBuf = new List<byte>(64);
+
+        // DECwriter III (LA120) ANSI X3.64 ESC/CSI parser & programmable tab stops
+        private enum AnsiState { Normal, Esc, EscInter, Csi }
+        private AnsiState _ansiState = AnsiState.Normal;
+        private readonly StringBuilder _csiBuf = new StringBuilder(32);
+        private bool[] _tabStops;
 
         // 3D animation
         private Node3D _printHead;
@@ -66,8 +75,16 @@ namespace BullPen.Devices
         {
             ColumnWidth = columnWidth;
             HasPaperTape = hasPaperTape;
+            Answerback = hasPaperTape ? "ASR33\r" : "LA120\r";
             UppercaseOnly = hasPaperTape; // Classic ASR-33 is uppercase by default
             LocalEcho = false;
+            ResetTabStops();
+        }
+
+        private void ResetTabStops()
+        {
+            _tabStops = new bool[Math.Max(1, ColumnWidth)];
+            for (int c = 8; c < _tabStops.Length; c += 8) _tabStops[c] = true;
         }
 
         public void BindVisuals(Node3D visualRoot)
@@ -113,6 +130,9 @@ namespace BullPen.Devices
 
                 _stream = _tcp.GetStream();
                 _tState = TelnetState.Data;
+                _sbBuf.Clear();
+                _ansiState = AnsiState.Normal;
+                _csiBuf.Clear();
                 LocalMode = false;
                 StatusText = $"Connected ({host}:{port})";
                 _ = Task.Run(() => ReceiveLoopAsync(_cts.Token));
@@ -302,11 +322,11 @@ namespace BullPen.Devices
                         else if (b == 252) _tState = TelnetState.Wont;
                         else if (b == 253) _tState = TelnetState.Do;
                         else if (b == 254) _tState = TelnetState.Dont;
-                        else if (b == 250) _tState = TelnetState.Sb;
+                        else if (b == 250) { _sbBuf.Clear(); _tState = TelnetState.Sb; }
                         else _tState = TelnetState.Data;
                         break;
                     case TelnetState.Will:
-                        SendRaw(new byte[] { 255, (byte)(b == 3 || b == 1 ? 253 : 254), b });
+                        SendRaw(new byte[] { 255, (byte)(b == 3 || b == 1 || b == 0 ? 253 : 254), b });
                         _tState = TelnetState.Data;
                         break;
                     case TelnetState.Wont:
@@ -314,7 +334,15 @@ namespace BullPen.Devices
                         _tState = TelnetState.Data;
                         break;
                     case TelnetState.Do:
-                        SendRaw(new byte[] { 255, (byte)(b == 3 ? 251 : 252), b });
+                        if (b == 24 || b == 31 || b == 3 || b == 0) // TTYPE, NAWS, SGA, BINARY
+                        {
+                            SendRaw(new byte[] { 255, 251, b }); // IAC WILL
+                            if (b == 31) SendNaws();
+                        }
+                        else
+                        {
+                            SendRaw(new byte[] { 255, 252, b }); // IAC WONT
+                        }
                         _tState = TelnetState.Data;
                         break;
                     case TelnetState.Dont:
@@ -323,17 +351,118 @@ namespace BullPen.Devices
                         break;
                     case TelnetState.Sb:
                         if (b == 255) _tState = TelnetState.SbIac;
+                        else _sbBuf.Add(b);
                         break;
                     case TelnetState.SbIac:
-                        _tState = b == 240 ? TelnetState.Data : TelnetState.Sb;
+                        if (b == 240) // SE
+                        {
+                            HandleTelnetSubneg();
+                            _tState = TelnetState.Data;
+                        }
+                        else if (b == 255)
+                        {
+                            _sbBuf.Add(255);
+                            _tState = TelnetState.Sb;
+                        }
+                        else
+                        {
+                            _tState = TelnetState.Data;
+                        }
                         break;
                 }
             }
         }
 
+        private void HandleTelnetSubneg()
+        {
+            if (_sbBuf.Count >= 2 && _sbBuf[0] == 24 && _sbBuf[1] == 1) // TTYPE SEND
+            {
+                byte[] name = Encoding.ASCII.GetBytes(TerminalType);
+                var resp = new byte[4 + name.Length + 2];
+                resp[0] = 255; resp[1] = 250; resp[2] = 24; resp[3] = 0; // IAC SB TTYPE IS
+                Array.Copy(name, 0, resp, 4, name.Length);
+                resp[^2] = 255; resp[^1] = 240; // IAC SE
+                SendRaw(resp);
+            }
+        }
+
+        private void SendNaws()
+        {
+            int rows = HasPaperTape ? 0 : 66;
+            byte wHi = (byte)((ColumnWidth >> 8) & 0xFF);
+            byte wLo = (byte)(ColumnWidth & 0xFF);
+            byte hHi = (byte)((rows >> 8) & 0xFF);
+            byte hLo = (byte)(rows & 0xFF);
+            SendRaw(new byte[] { 255, 250, 31, wHi, wLo, hHi, hLo, 255, 240 });
+        }
+
+        private void SendAnswerback()
+        {
+            if (IsConnected && !string.IsNullOrEmpty(Answerback))
+                SendRaw(Encoding.ASCII.GetBytes(Answerback));
+        }
+
         public void PrintByte(byte raw)
         {
             byte b = (byte)(raw & 0x7F);
+
+            // ENQ (0x05) — WRU / Answerback on both DECwriter III (LA120) and Teletype ASR-33
+            if (b == 0x05)
+            {
+                SendAnswerback();
+                return;
+            }
+
+            // DECwriter III (LA120) is an ANSI X3.64 printing terminal: parse ESC / CSI sequences
+            // so host INQ (DA/DECID/DSR) replies work and ESC codes don't print garbage on paper.
+            if (!HasPaperTape)
+            {
+                if (b == 0x18 || b == 0x1A) // CAN / SUB abort active ESC/CSI
+                {
+                    _ansiState = AnsiState.Normal;
+                    _csiBuf.Clear();
+                    return;
+                }
+                if (b == 0x1B) // ESC
+                {
+                    _ansiState = AnsiState.Esc;
+                    _csiBuf.Clear();
+                    return;
+                }
+                if (_ansiState == AnsiState.Esc)
+                {
+                    if (b == '[') { _ansiState = AnsiState.Csi; _csiBuf.Clear(); return; }
+                    if (b >= 0x20 && b <= 0x2F) { _ansiState = AnsiState.EscInter; return; }
+                    if (b >= 0x30 && b <= 0x7E)
+                    {
+                        HandleLa120Esc((char)b);
+                        _ansiState = AnsiState.Normal;
+                        return;
+                    }
+                    // C0 controls fall through to execute immediately
+                }
+                else if (_ansiState == AnsiState.EscInter)
+                {
+                    if (b >= 0x20 && b <= 0x2F) return;
+                    if (b >= 0x30 && b <= 0x7E) { _ansiState = AnsiState.Normal; return; }
+                }
+                else if (_ansiState == AnsiState.Csi)
+                {
+                    if (b >= 0x40 && b <= 0x7E)
+                    {
+                        HandleLa120Csi(_csiBuf.ToString(), (char)b);
+                        _csiBuf.Clear();
+                        _ansiState = AnsiState.Normal;
+                        return;
+                    }
+                    if (b >= 0x20 && b <= 0x3F)
+                    {
+                        if (_csiBuf.Length < 32) _csiBuf.Append((char)b);
+                        return;
+                    }
+                }
+            }
+
             lock (_bufLock)
             {
                 if (b == '\r')
@@ -369,7 +498,10 @@ namespace BullPen.Devices
                 }
                 else if (b == '\t')
                 {
-                    int next = Math.Min(ColumnWidth - 1, ((_curCol / 8) + 1) * 8);
+                    int next = _curCol + 1;
+                    while (next < ColumnWidth - 1 && (_tabStops == null || next >= _tabStops.Length || !_tabStops[next]))
+                        next++;
+                    next = Math.Min(ColumnWidth - 1, next);
                     while (_currentLine.Length < next) _currentLine.Append(' ');
                     _curCol = next;
                 }
@@ -389,6 +521,72 @@ namespace BullPen.Devices
                 }
                 _printAnimTimer = 0.25;
                 Interlocked.Increment(ref _bufferVersion);
+            }
+        }
+
+        private void HandleLa120Esc(char ch)
+        {
+            switch (ch)
+            {
+                case 'Z': // DECID -> DEC LA120 Device Attributes
+                    SendRaw(Encoding.ASCII.GetBytes("\x1b[?2c"));
+                    break;
+                case 'H': // HTS — Set Horizontal Tab Stop
+                    lock (_bufLock)
+                    {
+                        if (_tabStops != null && _curCol >= 0 && _curCol < _tabStops.Length)
+                            _tabStops[_curCol] = true;
+                    }
+                    break;
+                case 'D': // IND — Line Feed
+                    PrintByte((byte)'\n');
+                    break;
+                case 'E': // NEL — Next Line
+                    PrintByte((byte)'\r');
+                    PrintByte((byte)'\n');
+                    break;
+                case 'c': // RIS — Reset
+                    ResetTabStops();
+                    break;
+            }
+        }
+
+        private void HandleLa120Csi(string rawParams, char cmd)
+        {
+            int p0 = 0;
+            if (!string.IsNullOrEmpty(rawParams))
+            {
+                string first = rawParams.Split(';')[0].TrimStart('?', '>');
+                int.TryParse(first, out p0);
+            }
+
+            switch (cmd)
+            {
+                case 'c': // Primary DA (CSI c / CSI 0 c) -> DEC LA120
+                    if (!rawParams.StartsWith(">") && p0 == 0)
+                        SendRaw(Encoding.ASCII.GetBytes("\x1b[?2c"));
+                    break;
+                case 'n': // DSR (CSI 5 n) / CPR (CSI 6 n)
+                    if (p0 == 5)
+                        SendRaw(Encoding.ASCII.GetBytes("\x1b[0n"));
+                    else if (p0 == 6)
+                    {
+                        int col;
+                        lock (_bufLock) col = _curCol + 1;
+                        SendRaw(Encoding.ASCII.GetBytes($"\x1b[1;{col}R"));
+                    }
+                    break;
+                case 'g': // TBC — Tab Clear
+                    lock (_bufLock)
+                    {
+                        if (_tabStops != null)
+                        {
+                            if (p0 == 0 && _curCol >= 0 && _curCol < _tabStops.Length) _tabStops[_curCol] = false;
+                            else if (p0 == 3) Array.Clear(_tabStops, 0, _tabStops.Length);
+                        }
+                    }
+                    break;
+                // Other LA120 sequences (pitch 'w', vertical pitch 'z', margins 's'/'r', SGR 'm') consumed cleanly
             }
         }
 
