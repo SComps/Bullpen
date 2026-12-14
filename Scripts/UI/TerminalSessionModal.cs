@@ -827,6 +827,12 @@ namespace BullPen.UI
                 case Key.Insert:
                     session.Screen.ToggleInsertMode();
                     return true;
+                case Key.Pageup:
+                    session.SendPf(7);
+                    return true;
+                case Key.Pagedown:
+                    session.SendPf(8);
+                    return true;
             }
 
             if (key.Keycode >= Key.F1 && key.Keycode <= Key.F12)
