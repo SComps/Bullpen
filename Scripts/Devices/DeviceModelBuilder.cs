@@ -3222,14 +3222,14 @@ namespace BullPen.Devices
             CreateBox("CrtBezelBot",    crt, new Vector3(0f, 0.102f, 0.160f), new Vector3(0.40f, 0.052f, 0.024f), p.Charcoal);
             CreateBox("CrtBezelL",      crt, new Vector3(-0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
             CreateBox("CrtBezelR",      crt, new Vector3( 0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
-            CreateBox("CrtScreenBack",  crt, new Vector3(0f, 0.256f, 0.146f), new Vector3(0.342f, 0.264f, 0.008f), p.MatteBlack);
+            CreateBox("CrtScreenBack",  crt, new Vector3(0f, 0.256f, 0.157f), new Vector3(0.342f, 0.264f, 0.004f), p.MatteBlack);
             // Real 80x24 Hi-DPI CRT QuadMesh (same shader & 3D direct-focus system as IBM 3278/3279 & DEC VT220)
             var crtQuad = new MeshInstance3D
             {
                 Name = "CrtScreen",
                 Mesh = new QuadMesh { Size = new Vector2(0.336f, 0.258f) },
                 MaterialOverride = matCrtGlass,
-                Position = new Vector3(0f, 0.256f, 0.153f)
+                Position = new Vector3(0f, 0.256f, 0.161f)
             };
             crt.AddChild(crtQuad);
             // Lower bezel IBM badge + brightness/contrast rotary dials + power LED
