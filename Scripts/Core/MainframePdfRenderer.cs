@@ -891,4 +891,142 @@ namespace BullPen.Core
         private static uint ReadU32BE(byte[] b, int o) => ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
         private static string Fmt(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
     }
+
+    /// <summary>
+    /// Shared catalog and loader for all selectable per-printer printout fonts
+    /// (both embedded TrueType PDF fonts and live Godot preview fonts).
+    /// </summary>
+    public static class PrinterFontCatalog
+    {
+        public static readonly string[] Keys =
+        {
+            "Auto",
+            "IBMPlexMono",
+            "TractorFeedSans",
+            "TractorFeedSerif",
+            "DOTwriter",
+            "Courier"
+        };
+
+        public static readonly string[] Labels =
+        {
+            "Auto (Model Default)",
+            "IBM Plex Mono (Band / Chain)",
+            "TractorFeed Sans (Dot Matrix)",
+            "TractorFeed Serif (Dot Matrix)",
+            "DOTwriter (DECwriter III)",
+            "Courier (PDF Built-in)"
+        };
+
+        private static readonly object _cacheLock = new object();
+        private static readonly Dictionary<string, byte[]> _bytesCache = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        public static string NormalizeKey(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "Auto";
+            string trimmed = raw.Trim();
+            for (int i = 0; i < Keys.Length; i++)
+            {
+                if (string.Equals(Keys[i], trimmed, StringComparison.OrdinalIgnoreCase))
+                    return Keys[i];
+            }
+            return "Auto";
+        }
+
+        public static int IndexOfKey(string raw)
+        {
+            string norm = NormalizeKey(raw);
+            for (int i = 0; i < Keys.Length; i++)
+            {
+                if (string.Equals(Keys[i], norm, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return 0;
+        }
+
+        public static string KeyAtIndex(int index)
+        {
+            if (index < 0 || index >= Keys.Length) return "Auto";
+            return Keys[index];
+        }
+
+        public static string ResolveResourcePath(string rawKey, bool defaultDotMatrix)
+        {
+            string key = NormalizeKey(rawKey);
+            if (string.Equals(key, "Auto", StringComparison.OrdinalIgnoreCase))
+                key = defaultDotMatrix ? "TractorFeedSans" : "IBMPlexMono";
+
+            switch (key)
+            {
+                case "IBMPlexMono":      return "res://Assets/Fonts/ibmplexmono.ttf";
+                case "TractorFeedSans":  return "res://Assets/Fonts/TractorFeedSans-Regular.ttf";
+                case "TractorFeedSerif": return "res://Assets/Fonts/TractorFeedSerif-Regular.ttf";
+                case "DOTwriter":        return "res://Assets/Fonts/DOTwriter.ttf";
+                case "Courier":          return null; // Built-in PDF /Courier
+                default:                 return "res://Assets/Fonts/ibmplexmono.ttf";
+            }
+        }
+
+        public static byte[] LoadPdfFontBytes(string rawKey, bool defaultDotMatrix)
+        {
+            string resPath = ResolveResourcePath(rawKey, defaultDotMatrix);
+            if (string.IsNullOrEmpty(resPath))
+                return null; // Courier built-in
+
+            byte[] bytes = LoadRawTtfBytes(resPath);
+            if (bytes == null && !string.Equals(resPath, "res://Assets/Fonts/ibmplexmono.ttf", StringComparison.OrdinalIgnoreCase))
+                bytes = LoadRawTtfBytes("res://Assets/Fonts/ibmplexmono.ttf");
+            return bytes;
+        }
+
+        public static Godot.Font LoadGodotFont(string rawKey, bool defaultDotMatrix)
+        {
+            string resPath = ResolveResourcePath(rawKey, defaultDotMatrix);
+            if (string.IsNullOrEmpty(resPath))
+                resPath = "res://Assets/Fonts/ibmplexmono.ttf"; // Closest monospace preview for Courier
+
+            try
+            {
+                if (Godot.ResourceLoader.Exists(resPath))
+                    return Godot.ResourceLoader.Load<Godot.Font>(resPath);
+                if (Godot.ResourceLoader.Exists("res://Assets/Fonts/ibmplexmono.ttf"))
+                    return Godot.ResourceLoader.Load<Godot.Font>("res://Assets/Fonts/ibmplexmono.ttf");
+            }
+            catch { }
+            return null;
+        }
+
+        private static byte[] LoadRawTtfBytes(string resPath)
+        {
+            lock (_cacheLock)
+            {
+                if (_bytesCache.TryGetValue(resPath, out var cached))
+                    return cached;
+            }
+
+            byte[] loaded = null;
+            try
+            {
+                if (Godot.ResourceLoader.Exists(resPath))
+                {
+                    var ff = Godot.ResourceLoader.Load<Godot.FontFile>(resPath);
+                    if (ff?.Data != null && ff.Data.Length > 128)
+                        loaded = ff.Data;
+                }
+                if (loaded == null && Godot.FileAccess.FileExists(resPath))
+                {
+                    byte[] raw = Godot.FileAccess.GetFileAsBytes(resPath);
+                    if (raw != null && raw.Length > 128)
+                        loaded = raw;
+                }
+            }
+            catch { }
+
+            if (loaded != null)
+            {
+                lock (_cacheLock) _bytesCache[resPath] = loaded;
+            }
+            return loaded;
+        }
+    }
 }

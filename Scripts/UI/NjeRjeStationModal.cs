@@ -40,6 +40,7 @@ namespace BullPen.UI
         // Received SYSOUT tab
         private ItemList _jobsList;
         private TextEdit _sysoutPreview;
+        private OptionButton _fontOpt;
         private Button _openPdfBtn;
         private List<NjeRjeSysoutJob> _jobsSnapshot = new List<NjeRjeSysoutJob>();
 
@@ -246,18 +247,32 @@ namespace BullPen.UI
 
             var sysInfo = new Label
             {
-                Text = "Inbound SYSOUT jobs are automatically printed to greenbar PDFs in UserData/PrintOutput/NJE_RJE/",
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
+                Text = "Inbound SYSOUT -> UserData/PrintOutput/NJE_RJE/",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipText = true
             };
             sysInfo.AddThemeFontSizeOverride("font_size", 12);
             sysInfo.AddThemeColorOverride("font_color", new Color(0.72f, 0.88f, 0.76f));
             sysBar.AddChild(sysInfo);
 
-            _openPdfBtn = new Button { Text = "Open Greenbar PDF", CustomMinimumSize = new Vector2(150, 28), Disabled = true };
+            sysBar.AddChild(new Label { Text = "Print Font:" });
+            _fontOpt = new OptionButton { CustomMinimumSize = new Vector2(205, 28) };
+            for (int i = 0; i < PrinterFontCatalog.Labels.Length; i++)
+                _fontOpt.AddItem(PrinterFontCatalog.Labels[i]);
+            _fontOpt.ItemSelected += idx =>
+            {
+                if (_syncing || _device?.Data == null) return;
+                _device.Data.PrintFont = PrinterFontCatalog.KeyAtIndex((int)idx);
+                _roomManager?.SaveActiveLayout();
+                ApplySysoutPreviewFont();
+            };
+            sysBar.AddChild(_fontOpt);
+
+            _openPdfBtn = new Button { Text = "Open Greenbar PDF", CustomMinimumSize = new Vector2(145, 28), Disabled = true };
             _openPdfBtn.Pressed += OpenSelectedPdf;
             sysBar.AddChild(_openPdfBtn);
 
-            var openDirBtn = new Button { Text = "Open Output Folder", CustomMinimumSize = new Vector2(150, 28) };
+            var openDirBtn = new Button { Text = "Open Output Folder", CustomMinimumSize = new Vector2(140, 28) };
             openDirBtn.Pressed += () =>
             {
                 string dir = Path.Combine(ProfileManager.ActivePrintoutsDirectory, "NJE_RJE");
@@ -339,7 +354,17 @@ namespace BullPen.UI
             _remoteNodeEdit.Text = string.IsNullOrWhiteSpace(d.NjeRemoteNode) ? "MVS38J" : d.NjeRemoteNode;
             _remoteNodeEdit.Editable = !isRje;
             _passwordEdit.Text = d.NjePassword ?? "";
+            if (_fontOpt != null)
+                _fontOpt.Selected = PrinterFontCatalog.IndexOfKey(d.PrintFont);
+            ApplySysoutPreviewFont();
             _syncing = false;
+        }
+
+        private void ApplySysoutPreviewFont()
+        {
+            if (_sysoutPreview == null || _device?.Data == null) return;
+            Font f = PrinterFontCatalog.LoadGodotFont(_device.Data.PrintFont, defaultDotMatrix: true);
+            if (f != null) _sysoutPreview.AddThemeFontOverride("font", f);
         }
 
         private void SaveFieldsToDevice()
@@ -352,6 +377,8 @@ namespace BullPen.UI
             d.NjeLocalNode = _localNodeEdit.Text.Trim().ToUpperInvariant();
             d.NjeRemoteNode = _remoteNodeEdit.Text.Trim().ToUpperInvariant();
             d.NjePassword = _passwordEdit.Text.Trim();
+            if (_fontOpt != null)
+                d.PrintFont = PrinterFontCatalog.KeyAtIndex(_fontOpt.Selected);
             _roomManager?.SaveActiveLayout();
         }
 

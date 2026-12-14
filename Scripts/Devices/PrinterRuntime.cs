@@ -70,9 +70,6 @@ namespace BullPen.Devices
         private AudioStreamPlayer3D _printAudioA;
         private AudioStreamPlayer3D _printAudioB;
         private bool _useAudioB;
-        private static byte[] _plexMonoBytes;
-        private static byte[] _dotWriterBytes;
-        private static bool _fontsLoaded;
 
         public bool IsConnecting { get; private set; }
         public bool IsConnected =>
@@ -413,7 +410,6 @@ namespace BullPen.Devices
 
             try
             {
-                EnsureFontLoaded();
                 string dir = GetPrintoutsDirectory();
                 string tag = GreenbarPdfRenderer.SanitizeFileName(string.IsNullOrWhiteSpace(rec?.Label) ? "PRT" : rec.Label);
                 string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -424,7 +420,7 @@ namespace BullPen.Devices
                 bool isDotMatrix = entry != null &&
                                    (entry.ModelType == DeviceModelType.Printer3287 ||
                                     entry.ModelType == DeviceModelType.PrinterProprinterXl);
-                byte[] fontBytes = (isDotMatrix && _dotWriterBytes != null) ? _dotWriterBytes : _plexMonoBytes;
+                byte[] fontBytes = PrinterFontCatalog.LoadPdfFontBytes(rec?.PrintFont, isDotMatrix);
 
                 string safeUser = GreenbarPdfRenderer.SanitizeFileName(jobInfo.UserId);
                 string safeJobName = GreenbarPdfRenderer.SanitizeFileName(jobInfo.JobName);
@@ -480,13 +476,12 @@ namespace BullPen.Devices
 
             if (string.IsNullOrWhiteSpace(rawDoc)) return;
 
-            EnsureFontLoaded();
             var rec = _boundRecord;
             var entry = _boundEntry;
             bool isDotMatrix = entry != null &&
                                (entry.ModelType == DeviceModelType.Printer3287 ||
                                 entry.ModelType == DeviceModelType.PrinterProprinterXl);
-            byte[] fontBytes = (isDotMatrix && _dotWriterBytes != null) ? _dotWriterBytes : _plexMonoBytes;
+            byte[] fontBytes = PrinterFontCatalog.LoadPdfFontBytes(rec?.PrintFont, isDotMatrix);
             string outRoot = GetPrintoutsDirectory();
             string devTag = GreenbarPdfRenderer.SanitizeFileName(string.IsNullOrWhiteSpace(rec?.Label) ? "PRT" : rec.Label);
             string lu = GreenbarPdfRenderer.SanitizeFileName(string.IsNullOrWhiteSpace(rec?.LuName) ? devTag : rec.LuName);
@@ -594,35 +589,6 @@ namespace BullPen.Devices
             bestLines = GreenbarPdfRenderer.SplitDocumentStreamToLines(rawDoc, MainframeOsType.Generic);
             bestInfo = generic.ExtractJobInformation(bestLines, devTag);
             return generic;
-        }
-
-        private static byte[] LoadFontBytes(string resPath)
-        {
-            try
-            {
-                if (ResourceLoader.Exists(resPath))
-                {
-                    var ff = ResourceLoader.Load<FontFile>(resPath);
-                    if (ff?.Data != null && ff.Data.Length > 128)
-                        return ff.Data;
-                }
-                if (Godot.FileAccess.FileExists(resPath))
-                {
-                    byte[] bytes = Godot.FileAccess.GetFileAsBytes(resPath);
-                    if (bytes != null && bytes.Length > 128)
-                        return bytes;
-                }
-            }
-            catch { }
-            return null;
-        }
-
-        private static void EnsureFontLoaded()
-        {
-            if (_fontsLoaded) return;
-            _fontsLoaded = true;
-            _plexMonoBytes = LoadFontBytes("res://Assets/Fonts/ibmplexmono.ttf");
-            _dotWriterBytes = LoadFontBytes("res://Assets/Fonts/DOTwriter.ttf");
         }
 
         public void Tick(double delta)

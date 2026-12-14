@@ -33,6 +33,7 @@ namespace BullPen.Core
         public int Port { get; set; } = 3270;
         public string LuName { get; set; } = "";
         public string PrinterProtocol { get; set; } = "RawTcp"; // "RawTcp", "Tn3270E", "NjeTcp", or "RjeBsc3780"
+        public string PrintFont { get; set; } = "Auto";         // "Auto", "IBMPlexMono", "TractorFeedSans", "TractorFeedSerif", "DOTwriter", "Courier"
         public string TerminalModel { get; set; } = "Mod2";     // "Mod2", "Mod3", "Mod4", "Mod5"
         public string NjeLocalNode { get; set; } = "BULLPEN";   // Local NJE node name or RJE REMOTE# ID
         public string NjeRemoteNode { get; set; } = "MVS38J";   // Partner NJE node name
@@ -649,6 +650,7 @@ namespace BullPen.Core
                 }
                 if (d.TerminalModel != "Mod2" && d.TerminalModel != "Mod3" && d.TerminalModel != "Mod4" && d.TerminalModel != "Mod5")
                     d.TerminalModel = "Mod2";
+                d.PrintFont = PrinterFontCatalog.NormalizeKey(d.PrintFont);
                 d.LuName ??= "";
             }
         }

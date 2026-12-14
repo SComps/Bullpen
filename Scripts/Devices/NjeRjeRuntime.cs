@@ -27,8 +27,6 @@ namespace BullPen.Devices
         private NjeTcpClient _njeClient;
         private RjeBsc3780Client _rjeClient;
         private PlacedDeviceRecord _boundRecord;
-        private static byte[] _plexMonoBytes;
-        private static bool _fontLoaded;
 
         // 3D Visual hooks (modem LEDs + tabletop greenbar printer)
         private StandardMaterial3D _ledCarrierMat;
@@ -257,10 +255,9 @@ namespace BullPen.Devices
                 _totalReceivedLines += job.LineCount;
             }
 
-            // Render greenbar PDF in background using IBM Plex Mono
-            EnsureFontLoaded();
+            // Render greenbar PDF in background using this station's configured PrintFont
             string outRoot = Path.Combine(ProfileManager.ActivePrintoutsDirectory, "NJE_RJE");
-            byte[] fontBytes = _plexMonoBytes;
+            byte[] fontBytes = PrinterFontCatalog.LoadPdfFontBytes(_boundRecord?.PrintFont, defaultDotMatrix: true);
 
             Task.Run(() =>
             {
@@ -537,36 +534,6 @@ namespace BullPen.Devices
                     _consoleLog.RemoveAt(0);
                 Interlocked.Increment(ref _logVersion);
             }
-        }
-
-        private static byte[] LoadFontBytes(string resPath)
-        {
-            try
-            {
-                if (ResourceLoader.Exists(resPath))
-                {
-                    var ff = ResourceLoader.Load<FontFile>(resPath);
-                    if (ff?.Data != null && ff.Data.Length > 128)
-                        return ff.Data;
-                }
-                if (Godot.FileAccess.FileExists(resPath))
-                {
-                    byte[] bytes = Godot.FileAccess.GetFileAsBytes(resPath);
-                    if (bytes != null && bytes.Length > 128)
-                        return bytes;
-                }
-            }
-            catch { }
-            return null;
-        }
-
-        private static void EnsureFontLoaded()
-        {
-            if (_fontLoaded) return;
-            _fontLoaded = true;
-            // Tabletop printer is an IBM Proprinter XL (dot-matrix): prefer DOTwriter.ttf, fallback to IBM Plex Mono
-            _plexMonoBytes = LoadFontBytes("res://Assets/Fonts/DOTwriter.ttf")
-                          ?? LoadFontBytes("res://Assets/Fonts/ibmplexmono.ttf");
         }
 
         public void Dispose()

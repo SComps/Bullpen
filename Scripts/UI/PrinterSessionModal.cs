@@ -17,7 +17,9 @@ namespace BullPen.UI
         private SpinBox _portSpin;
         private OptionButton _protoOpt;
         private LineEdit _luEdit;
+        private OptionButton _fontOpt;
         private Button _connectBtn;
+        private bool _syncingUi;
         private Label _statusLabel;
         private ItemList _jobList;
         private ScrollContainer _paperScroll;
@@ -98,10 +100,17 @@ namespace BullPen.UI
             connRow.AddChild(_protoOpt);
 
             connRow.AddChild(new Label { Text = "LU:" });
-            _luEdit = new LineEdit { CustomMinimumSize = new Vector2(90, 0), PlaceholderText = "0C7" };
+            _luEdit = new LineEdit { CustomMinimumSize = new Vector2(72, 0), PlaceholderText = "0C7" };
             connRow.AddChild(_luEdit);
 
-            _connectBtn = new Button { Text = "Connect", CustomMinimumSize = new Vector2(110, 28) };
+            connRow.AddChild(new Label { Text = "Font:" });
+            _fontOpt = new OptionButton { CustomMinimumSize = new Vector2(195, 0) };
+            for (int i = 0; i < PrinterFontCatalog.Labels.Length; i++)
+                _fontOpt.AddItem(PrinterFontCatalog.Labels[i]);
+            _fontOpt.ItemSelected += OnPrintFontSelected;
+            connRow.AddChild(_fontOpt);
+
+            _connectBtn = new Button { Text = "Connect", CustomMinimumSize = new Vector2(100, 28) };
             _connectBtn.Pressed += OnConnectTogglePressed;
             connRow.AddChild(_connectBtn);
 
@@ -254,6 +263,7 @@ namespace BullPen.UI
 
             var rec = _device.Data;
             var entry = _device.CatalogEntry;
+            _syncingUi = true;
             _titleLabel.Text = $"{entry.DisplayName} [{rec.Label}]";
             _hostEdit.Text = rec.Host ?? "127.0.0.1";
             _portSpin.Value = rec.Port > 0 ? rec.Port : 1403;
@@ -261,27 +271,40 @@ namespace BullPen.UI
             _protoOpt.Selected = is3287 ? 1 : 0;
             _luEdit.Text = rec.LuName ?? "";
             _luEdit.Editable = is3287;
+            if (_fontOpt != null)
+                _fontOpt.Selected = PrinterFontCatalog.IndexOfKey(rec.PrintFont);
+            _syncingUi = false;
             _feedbackLabel.Text = "";
             _lastSeenVersion = -1;
             _lastSeenJobVersion = -1;
             _selectedJobIndex = -1;
 
-            // Select authentic per-printer font:
-            // - IBM 1403 / 3211 line printers -> IBM Plex Mono
-            // - IBM 3287 / Proprinter XL dot-matrix printers -> DOTwriter (fallback IBM Plex Mono)
-            bool isDotMatrix = entry.ModelType == DeviceModelType.Printer3287 ||
-                               entry.ModelType == DeviceModelType.PrinterProprinterXl;
-            Font chosenFont = null;
-            if (isDotMatrix && ResourceLoader.Exists("res://Assets/Fonts/DOTwriter.ttf"))
-                chosenFont = ResourceLoader.Load<Font>("res://Assets/Fonts/DOTwriter.ttf");
-            if (chosenFont == null && ResourceLoader.Exists("res://Assets/Fonts/ibmplexmono.ttf"))
-                chosenFont = ResourceLoader.Load<Font>("res://Assets/Fonts/ibmplexmono.ttf");
-            _paperCanvas?.SetPrinterFont(chosenFont, isDotMatrix ? 13 : 13);
+            ApplySelectedPreviewFont();
 
             Visible = true;
             RefreshJobList();
             RefreshBufferView();
             SyncStatusUi();
+        }
+
+        private void OnPrintFontSelected(long idx)
+        {
+            if (_syncingUi || _device?.Data == null) return;
+            int i = (int)idx;
+            _device.Data.PrintFont = PrinterFontCatalog.KeyAtIndex(i);
+            _roomManager?.SaveActiveLayout();
+            ApplySelectedPreviewFont();
+            if (_feedbackLabel != null && i >= 0 && i < PrinterFontCatalog.Labels.Length)
+                _feedbackLabel.Text = $"Print font: {PrinterFontCatalog.Labels[i]} (applied to preview & future PDFs).";
+        }
+
+        private void ApplySelectedPreviewFont()
+        {
+            if (_device?.Data == null || _device.CatalogEntry == null) return;
+            bool isDotMatrix = _device.CatalogEntry.ModelType == DeviceModelType.Printer3287 ||
+                               _device.CatalogEntry.ModelType == DeviceModelType.PrinterProprinterXl;
+            Font chosenFont = PrinterFontCatalog.LoadGodotFont(_device.Data.PrintFont, isDotMatrix);
+            _paperCanvas?.SetPrinterFont(chosenFont, 13);
         }
 
         private void OnJobListSelected(long idx)
