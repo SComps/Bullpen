@@ -3094,70 +3094,288 @@ namespace BullPen.Devices
         }
 
         // =====================================================================
-        // 17. IBM NJE/RJE COMMUNICATIONS CONSOLE STATION (CRT + MODEM + CARD HOPPER + TABLETOP GREENBAR PRINTER)
+        // 17. IBM NJE/RJE COMMUNICATIONS CONSOLE STATION (HIGH-DETAIL)
+        //     Sculpted CRT + KeycapBatch keyboard + IBM 3865 Modem Controller +
+        //     Desktop JCL Card Hopper + Detailed Tabletop Greenbar Printer + Chair
         // =====================================================================
         private static void BuildNjeRjeStation(Node3D vis, DeviceMaterialPalette p)
         {
-            var matDesk = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.72f, 0.65f), null, 0.12f, 0.45f);
-            var matSteel = DeviceMaterialPalette.MakeLit(new Color(0.24f, 0.27f, 0.31f), null, 0.55f, 0.48f);
-            var matIbmBlue = DeviceMaterialPalette.MakeLit(new Color(0.14f, 0.38f, 0.64f), null, 0.22f, 0.55f);
-            var matCrtGlow = DeviceMaterialPalette.MakeEmissive(
-                new Color(0.05f, 0.20f, 0.12f),
-                new Color(0.16f, 0.85f, 0.48f),
-                0.78f);
-            var matPaper = DeviceMaterialPalette.MakeLit(new Color(0.93f, 0.96f, 0.91f), null, 0.0f, 0.18f);
-            var matGreenBar = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.90f, 0.78f), null, 0.0f, 0.16f);
+            var matDeskTop  = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.72f, 0.65f), null, 0.08f, 0.44f);
+            var matDeskTrim = DeviceMaterialPalette.MakeLit(new Color(0.16f, 0.17f, 0.19f), null, 0.15f, 0.35f);
+            var matSteel    = DeviceMaterialPalette.MakeLit(new Color(0.24f, 0.27f, 0.31f), null, 0.55f, 0.48f);
+            var matChrome   = DeviceMaterialPalette.MakeLit(new Color(0.84f, 0.87f, 0.90f), null, 0.94f, 0.88f);
+            var matIbmBlue  = DeviceMaterialPalette.MakeLit(new Color(0.12f, 0.36f, 0.64f), null, 0.22f, 0.56f);
+            var matRubber   = DeviceMaterialPalette.MakeLit(new Color(0.10f, 0.10f, 0.11f), null, 0.04f, 0.22f);
+            var matCrtGlass = DeviceMaterialPalette.MakeEmissive(
+                new Color(0.02f, 0.09f, 0.05f),
+                new Color(0.06f, 0.26f, 0.14f),
+                0.55f);
+            var matGreenBar = DeviceMaterialPalette.MakeLit(new Color(0.74f, 0.90f, 0.76f), null, 0.0f, 0.16f);
+            var matPaper    = DeviceMaterialPalette.MakeLit(new Color(0.94f, 0.96f, 0.92f), null, 0.0f, 0.18f);
 
-            // Wide steel communications desk (1.68m x 0.82m, top at y = 0.74m)
-            CreateBox("DeskTop", vis, new Vector3(0f, 0.725f, 0f), new Vector3(1.68f, 0.036f, 0.82f), matDesk);
-            CreateBox("DeskModesty", vis, new Vector3(0f, 0.46f, -0.36f), new Vector3(1.56f, 0.48f, 0.03f), matSteel);
-            CreateBox("DeskLegL", vis, new Vector3(-0.78f, 0.355f, 0f), new Vector3(0.05f, 0.71f, 0.74f), matSteel);
-            CreateBox("DeskLegR", vis, new Vector3(0.78f, 0.355f, 0f), new Vector3(0.05f, 0.71f, 0.74f), matSteel);
-            CreateBox("DeskPedestalL", vis, new Vector3(-0.58f, 0.37f, 0.02f), new Vector3(0.36f, 0.64f, 0.66f), matSteel);
-            CreateBox("DeskDrawer1", vis, new Vector3(-0.58f, 0.54f, 0.355f), new Vector3(0.32f, 0.14f, 0.014f), p.OffWhite);
-            CreateBox("DeskDrawer2", vis, new Vector3(-0.58f, 0.34f, 0.355f), new Vector3(0.32f, 0.22f, 0.014f), p.OffWhite);
+            // --- 1. TELECOM OPERATOR DESK (1.68m x 0.82m, top at y = 0.74m) ---
+            CreateBox("DeskTop", vis, new Vector3(0f, 0.725f, 0f), new Vector3(1.68f, 0.034f, 0.82f), matDeskTop);
+            // Dark rubber T-molding edge trim around desktop
+            CreateBox("DeskTrimF", vis, new Vector3(0f, 0.725f,  0.412f), new Vector3(1.686f, 0.036f, 0.008f), matDeskTrim);
+            CreateBox("DeskTrimB", vis, new Vector3(0f, 0.725f, -0.412f), new Vector3(1.686f, 0.036f, 0.008f), matDeskTrim);
+            CreateBox("DeskTrimL", vis, new Vector3(-0.842f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.824f), matDeskTrim);
+            CreateBox("DeskTrimR", vis, new Vector3( 0.842f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.824f), matDeskTrim);
+            // Steel frame, modesty panel, legs & chrome leveling glides
+            CreateBox("DeskModesty", vis, new Vector3(0f, 0.46f, -0.355f), new Vector3(1.56f, 0.48f, 0.026f), matSteel);
+            foreach (float lx in new[] { -0.78f, 0.78f })
+            {
+                CreateBox($"DeskLeg_{lx:0.0}", vis, new Vector3(lx, 0.36f, 0f), new Vector3(0.044f, 0.70f, 0.74f), matSteel);
+                foreach (float lz in new[] { -0.32f, 0.32f })
+                    CreateCyl($"DeskGlide_{lx:0.0}_{lz:0.0}", vis, new Vector3(lx, 0.010f, lz), 0.020f, 0.020f, matChrome);
+            }
+            // Left 2-drawer steel pedestal with brushed aluminum pulls & lock cylinder
+            CreateBox("DeskPedestal", vis, new Vector3(-0.56f, 0.38f, 0.01f), new Vector3(0.38f, 0.64f, 0.68f), matSteel);
+            CreateBox("DeskDrawer1", vis, new Vector3(-0.56f, 0.56f, 0.354f), new Vector3(0.34f, 0.145f, 0.016f), p.OffWhite);
+            CreateBox("DeskDrawer2", vis, new Vector3(-0.56f, 0.34f, 0.354f), new Vector3(0.34f, 0.255f, 0.016f), p.OffWhite);
+            CreateBox("DrawerPull1", vis, new Vector3(-0.56f, 0.575f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
+            CreateBox("DrawerPull2", vis, new Vector3(-0.56f, 0.395f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
+            CreateCyl("DrawerLock",  vis, new Vector3(-0.42f, 0.61f, 0.365f), 0.008f, 0.010f, matChrome, new Vector3(90f, 0f, 0f));
+            // Rear desktop cable grommets
+            CreateCyl("GrommetL", vis, new Vector3(-0.48f, 0.743f, -0.34f), 0.028f, 0.005f, matRubber);
+            CreateCyl("GrommetR", vis, new Vector3( 0.44f, 0.743f, -0.34f), 0.028f, 0.005f, matRubber);
 
-            // LEFT-CENTER: IBM 3865 / 3780 Telecom Modem & Line Controller (x = -0.50m)
-            CreateBox("ModemChassis", vis, new Vector3(-0.50f, 0.845f, -0.10f), new Vector3(0.46f, 0.20f, 0.42f), p.OffWhite);
-            CreateBox("ModemStripe", vis, new Vector3(-0.50f, 0.935f, 0.112f), new Vector3(0.45f, 0.034f, 0.008f), matIbmBlue);
-            CreateBox("ModemFace", vis, new Vector3(-0.50f, 0.835f, 0.111f), new Vector3(0.42f, 0.13f, 0.008f), p.Charcoal);
-            // Live status LEDs bound by NjeRjeRuntime (Carrier, Sync, TX, RX)
-            CreateBox("LedCarrier", vis, new Vector3(-0.65f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
-            CreateBox("LedSync", vis, new Vector3(-0.58f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
-            CreateBox("LedTx", vis, new Vector3(-0.51f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
-            CreateBox("LedRx", vis, new Vector3(-0.44f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
+            // --- 2. LEFT: IBM 3865 / 3780 TELECOM MODEM & LINE CONTROLLER (x = -0.54m) ---
+            var modem = new Node3D { Name = "ModemUnit", Position = new Vector3(-0.54f, 0.742f, -0.13f) };
+            vis.AddChild(modem);
+            // Rubber feet + stepped enclosure
+            foreach (float fx in new[] { -0.19f, 0.19f })
+                foreach (float fz in new[] { -0.16f, 0.16f })
+                    CreateCyl($"ModemFoot_{fx:0.0}_{fz:0.0}", modem, new Vector3(fx, 0.006f, fz), 0.014f, 0.012f, matRubber);
+            CreateBox("ModemBody",      modem, new Vector3(0f, 0.100f, 0f),      new Vector3(0.44f, 0.175f, 0.38f), p.OffWhite);
+            CreateBox("ModemTopLid",    modem, new Vector3(0f, 0.192f, -0.01f),  new Vector3(0.42f, 0.016f, 0.35f), p.PebbleGrey);
+            CreateBox("ModemBlueBand",  modem, new Vector3(0f, 0.170f, 0.191f),  new Vector3(0.435f, 0.032f, 0.008f), matIbmBlue);
+            CreateBox("ModemFaceRecess",modem, new Vector3(0f, 0.088f, 0.189f),  new Vector3(0.405f, 0.125f, 0.010f), p.Charcoal);
+            // Top cooling louvers
+            for (int v = 0; v < 7; v++)
+                CreateBox($"ModemVent_{v}", modem, new Vector3(-0.14f + v * 0.046f, 0.201f, -0.06f), new Vector3(0.022f, 0.003f, 0.14f), p.MatteBlack);
+            // Slanted chrome-bezeled LED status bar (CARRIER / SYNC / TX / RX)
+            string[] ledNames  = { "LedCarrier", "LedSync", "LedTx", "LedRx" };
+            string[] ledLabels = { "CAR", "SYN", "TX", "RX" };
+            for (int i = 0; i < 4; i++)
+            {
+                float lx = -0.145f + i * 0.056f;
+                CreateBox($"LedBezel_{i}", modem, new Vector3(lx, 0.118f, 0.195f), new Vector3(0.032f, 0.024f, 0.006f), matChrome);
+                CreateBox(ledNames[i],     modem, new Vector3(lx, 0.118f, 0.199f), new Vector3(0.024f, 0.017f, 0.005f), p.Charcoal);
+                var lbl = new Label3D
+                {
+                    Name = $"LedLbl_{i}",
+                    Text = ledLabels[i],
+                    FontSize = 18,
+                    PixelSize = 0.00055f,
+                    Modulate = new Color(0.84f, 0.88f, 0.92f),
+                    Position = new Vector3(lx, 0.095f, 0.197f)
+                };
+                modem.AddChild(lbl);
+            }
+            // Rotary baud-rate selector knob (2400 / 4800 / 9600 BPS) + toggle switches + power rocker
+            CreateCyl("BaudDialBase", modem, new Vector3(0.088f, 0.108f, 0.198f), 0.020f, 0.010f, matChrome, new Vector3(90f, 0f, 0f));
+            CreateCyl("BaudDialKnob", modem, new Vector3(0.088f, 0.108f, 0.208f), 0.015f, 0.016f, p.MatteBlack, new Vector3(90f, 0f, 0f));
+            CreateBox("BaudPointer",  modem, new Vector3(0.088f, 0.116f, 0.217f), new Vector3(0.003f, 0.012f, 0.003f), p.OffWhite);
+            CreateBox("SwTest",       modem, new Vector3(0.145f, 0.112f, 0.198f), new Vector3(0.016f, 0.024f, 0.014f), p.ButtonBlue);
+            CreateBox("SwPower",      modem, new Vector3(0.178f, 0.112f, 0.198f), new Vector3(0.018f, 0.028f, 0.014f), p.ButtonRed);
+            var modemBadge = new Label3D
+            {
+                Text = "IBM 3865  NJE/RJE MODEM",
+                FontSize = 16,
+                PixelSize = 0.00055f,
+                Modulate = new Color(0.95f, 0.97f, 1.0f),
+                Position = new Vector3(0f, 0.170f, 0.197f)
+            };
+            modem.AddChild(modemBadge);
+            // Rear RS-232 telecom cable curving into grommet
+            CreateCyl("ModemCable", modem, new Vector3(0.06f, 0.055f, -0.205f), 0.007f, 0.09f, matRubber, new Vector3(72f, 0f, 0f));
 
-            // Compact desktop JCL card hopper sitting beside modem (x = -0.52m, z = 0.24m)
-            CreateBox("CardHopperBase", vis, new Vector3(-0.52f, 0.775f, 0.24f), new Vector3(0.26f, 0.065f, 0.14f), p.Charcoal);
-            CreateBox("CardDeckStack", vis, new Vector3(-0.52f, 0.825f, 0.24f), new Vector3(0.185f, 0.045f, 0.088f), p.ManilaCard);
+            // --- 3. FRONT-LEFT: DESKTOP JCL CARD READER / HOPPER (x = -0.54m, z = +0.23m) ---
+            var hopper = new Node3D { Name = "DesktopCardHopper", Position = new Vector3(-0.54f, 0.742f, 0.23f) };
+            vis.AddChild(hopper);
+            CreateBox("HopperHousing",  hopper, new Vector3(0f, 0.038f, 0f),      new Vector3(0.32f, 0.072f, 0.19f), p.OffWhite);
+            CreateBox("HopperBlueTrim", hopper, new Vector3(0f, 0.068f, 0.096f),  new Vector3(0.31f, 0.014f, 0.006f), matIbmBlue);
+            CreateBox("HopperThroat",   hopper, new Vector3(-0.02f, 0.078f, -0.01f), new Vector3(0.21f, 0.028f, 0.115f), matChrome);
+            CreateBox("HopperWell",     hopper, new Vector3(-0.02f, 0.082f, -0.01f), new Vector3(0.196f, 0.024f, 0.098f), p.MatteBlack);
+            // Printed manila JCL punch-card deck + weighted stainless pressure plate
+            CreateBox("JclCardDeck",    hopper, new Vector3(-0.02f, 0.106f, -0.01f), new Vector3(0.186f, 0.048f, 0.086f), p.PunchCardFaceManila);
+            CreateBox("CardWeight",     hopper, new Vector3(-0.02f, 0.134f, -0.01f), new Vector3(0.165f, 0.008f, 0.065f), matChrome);
+            // START (green) / STOP (red) / NPRO (blue) illuminated buttons
+            CreateBox("BtnStart", hopper, new Vector3(0.122f, 0.080f, -0.045f), new Vector3(0.024f, 0.014f, 0.022f), p.ButtonGreen);
+            CreateBox("BtnStop",  hopper, new Vector3(0.122f, 0.080f, -0.010f), new Vector3(0.024f, 0.014f, 0.022f), p.ButtonRed);
+            CreateBox("BtnNpro",  hopper, new Vector3(0.122f, 0.080f,  0.025f), new Vector3(0.024f, 0.014f, 0.022f), p.ButtonBlue);
 
-            // CENTER: Operator Status CRT & Keyboard (x = -0.02m)
-            CreateBox("ConsoleBase", vis, new Vector3(-0.02f, 0.775f, -0.08f), new Vector3(0.36f, 0.06f, 0.34f), p.OffWhite);
-            CreateBox("ConsoleMonitor", vis, new Vector3(-0.02f, 0.99f, -0.10f), new Vector3(0.42f, 0.36f, 0.38f), p.OffWhite);
-            CreateBox("ConsoleBezel", vis, new Vector3(-0.02f, 0.99f, 0.092f), new Vector3(0.37f, 0.30f, 0.014f), p.Charcoal);
-            CreateBox("ConsoleScreen", vis, new Vector3(-0.02f, 0.995f, 0.100f), new Vector3(0.32f, 0.24f, 0.006f), matCrtGlow);
-            CreateBox("ConsoleKeyboard", vis, new Vector3(-0.02f, 0.768f, 0.23f), new Vector3(0.44f, 0.042f, 0.17f), p.OffWhite, new Vector3(8f, 0f, 0f));
-            CreateBox("ConsoleKeybed", vis, new Vector3(-0.02f, 0.790f, 0.23f), new Vector3(0.40f, 0.014f, 0.13f), p.Charcoal, new Vector3(8f, 0f, 0f));
+            // --- 4. CENTER: SCULPTED OPERATOR CRT CONSOLE & KEYCAPBATCH KEYBOARD (x = -0.02m) ---
+            var crt = new Node3D { Name = "OperatorCrt", Position = new Vector3(-0.02f, 0.742f, -0.10f) };
+            vis.AddChild(crt);
+            // Swivel pedestal base
+            CreateBox("CrtPedestal",    crt, new Vector3(0f, 0.018f, 0.01f),  new Vector3(0.32f, 0.032f, 0.30f), p.PebbleGrey);
+            CreateCyl("CrtSwivelNeck",  crt, new Vector3(0f, 0.052f, 0.00f),  0.095f, 0.040f, p.Charcoal);
+            // Main sculpted CRT front shell + tapered rear yoke housing + cooling vents
+            CreateBox("CrtFrontShell",  crt, new Vector3(0f, 0.255f, 0.035f), new Vector3(0.43f, 0.365f, 0.24f), p.OffWhite);
+            CreateBox("CrtRearTaper",   crt, new Vector3(0f, 0.250f, -0.125f),new Vector3(0.31f, 0.275f, 0.16f), p.OffWhite);
+            CreateBox("CrtRearCap",     crt, new Vector3(0f, 0.245f, -0.215f),new Vector3(0.22f, 0.195f, 0.05f), p.PebbleGrey);
+            for (int v = 0; v < 8; v++)
+                CreateBox($"CrtVent_{v}", crt, new Vector3(-0.14f + v * 0.040f, 0.439f, -0.03f), new Vector3(0.018f, 0.004f, 0.14f), p.Charcoal);
+            // Deep 4-sided charcoal bezel framing recessed phosphor glass screen
+            CreateBox("CrtBezelTop",    crt, new Vector3(0f, 0.405f, 0.160f), new Vector3(0.40f, 0.042f, 0.024f), p.Charcoal);
+            CreateBox("CrtBezelBot",    crt, new Vector3(0f, 0.102f, 0.160f), new Vector3(0.40f, 0.052f, 0.024f), p.Charcoal);
+            CreateBox("CrtBezelL",      crt, new Vector3(-0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
+            CreateBox("CrtBezelR",      crt, new Vector3( 0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
+            CreateBox("ConsoleScreen",  crt, new Vector3(0f, 0.256f, 0.150f), new Vector3(0.338f, 0.260f, 0.008f), matCrtGlass);
+            // Live dynamic phosphor-green status display rendered right on the 3D CRT!
+            var crtText = new Label3D
+            {
+                Name = "ConsoleStatusText",
+                Text = "IBM NJE/RJE CONSOLE\n-------------------\nMODE: NJE-TCP :175\nNODE: BULLPEN->MVS38J\nLINK: OFFLINE\nTX: 0 B   RX: 0 B",
+                FontSize = 22,
+                PixelSize = 0.00088f,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Modulate = new Color(0.28f, 1.0f, 0.56f),
+                OutlineSize = 0,
+                Position = new Vector3(-0.148f, 0.362f, 0.156f)
+            };
+            crt.AddChild(crtText);
+            // Lower bezel IBM badge + brightness/contrast rotary dials + power LED
+            CreateBox("CrtBadge",       crt, new Vector3(-0.135f, 0.102f, 0.174f), new Vector3(0.068f, 0.022f, 0.004f), matIbmBlue);
+            CreateCyl("CrtKnobBright",  crt, new Vector3( 0.115f, 0.102f, 0.176f), 0.011f, 0.012f, p.MatteBlack, new Vector3(90f, 0f, 0f));
+            CreateCyl("CrtKnobContrast",crt, new Vector3( 0.146f, 0.102f, 0.176f), 0.011f, 0.012f, p.MatteBlack, new Vector3(90f, 0f, 0f));
+            CreateBox("CrtPowerLed",    crt, new Vector3( 0.172f, 0.102f, 0.174f), new Vector3(0.010f, 0.010f, 0.004f), p.ButtonGreen);
 
-            // RIGHT: Dedicated Tabletop Tractor-Feed Greenbar SYSOUT Printer (x = +0.54m)
-            CreateBox("MiniPrtBody", vis, new Vector3(0.54f, 0.835f, -0.04f), new Vector3(0.52f, 0.18f, 0.42f), p.OffWhite);
-            CreateBox("MiniPrtAccent", vis, new Vector3(0.54f, 0.928f, 0.155f), new Vector3(0.50f, 0.022f, 0.025f), matIbmBlue);
-            CreateBox("MiniPrtSlot", vis, new Vector3(0.54f, 0.930f, -0.02f), new Vector3(0.42f, 0.018f, 0.14f), p.Charcoal);
-            CreateBox("MiniPrtCover", vis, new Vector3(0.54f, 0.965f, 0.08f), new Vector3(0.46f, 0.055f, 0.12f), p.ClearAcrylic, new Vector3(-18f, 0f, 0f));
+            // Full sculpted KeycapBatch keyboard in front of CRT
+            var kbd = new Node3D { Name = "ConsoleKeyboard", Position = new Vector3(-0.02f, 0.742f, 0.235f) };
+            vis.AddChild(kbd);
+            CreateBox("KbdCase",  kbd, new Vector3(0f, 0.020f, 0f),     new Vector3(0.455f, 0.036f, 0.178f), p.OffWhite);
+            CreateBox("KbdSlope", kbd, new Vector3(0f, 0.036f, -0.005f),new Vector3(0.440f, 0.016f, 0.155f), p.PebbleGrey, new Vector3(8f, 0f, 0f));
+            var kDeck = new Node3D { Position = new Vector3(0f, 0.044f, -0.004f), RotationDegrees = new Vector3(8f, 0f, 0f) };
+            kbd.AddChild(kDeck);
+            CreateBox("KbdWell", kDeck, new Vector3(0f, 0.001f, 0f), new Vector3(0.415f, 0.004f, 0.128f), p.MatteBlack);
 
-            // Animated print head inside tabletop printer slot
-            var head = new Node3D { Name = "DotMatrixPrintHead", Position = new Vector3(0.54f, 0.945f, -0.02f) };
-            vis.AddChild(head);
-            CreateBox("HeadCarriage", head, Vector3.Zero, new Vector3(0.055f, 0.040f, 0.048f), p.Charcoal);
+            var matPearlKey = DeviceMaterialPalette.MakeLit(new Color(0.92f, 0.91f, 0.87f), null, 0.04f, 0.38f);
+            var matPearlTop = DeviceMaterialPalette.MakeLit(new Color(0.97f, 0.96f, 0.93f), null, 0.03f, 0.44f);
+            var matGreyKey  = DeviceMaterialPalette.MakeLit(new Color(0.62f, 0.61f, 0.58f), null, 0.05f, 0.36f);
+            var matGreyTop  = DeviceMaterialPalette.MakeLit(new Color(0.72f, 0.71f, 0.68f), null, 0.04f, 0.42f);
+            var pearlKeys = new KeycapBatch();
+            var greyKeys  = new KeycapBatch();
+            const float u = 0.0184f, kw = 0.0162f, kd = 0.0162f, kh = 0.0108f, ky = 0.003f;
+            float kl = -0.192f;
+            // Left 2x4 PF cluster
+            for (int r = 0; r < 4; r++)
+            {
+                float kz = -0.040f + r * 0.020f;
+                greyKeys.AddKey(new Vector3(kl, ky, kz), kw, kd, kh);
+                greyKeys.AddKey(new Vector3(kl + u, ky, kz), kw, kd, kh);
+            }
+            // Center QWERTY + modifiers + spacebar
+            float ql = kl + 2.65f * u;
+            for (int c = 0; c < 13; c++)
+                pearlKeys.AddKey(new Vector3(ql + c * u, ky, -0.040f), kw, kd, kh);
+            greyKeys.AddKey(new Vector3(ql + 13.3f * u, ky, -0.040f), kw * 1.45f, kd, kh);
 
-            // Animated greenbar SYSOUT output stack behind tabletop printer
-            var stack = new Node3D { Name = "GreenbarStack", Position = new Vector3(0.54f, 0.765f, -0.28f) };
-            vis.AddChild(stack);
-            CreateBox("PaperBase", stack, Vector3.Zero, new Vector3(0.38f, 0.035f, 0.22f), matPaper);
+            greyKeys.AddKey(new Vector3(ql + 0.25f * u, ky, -0.020f), kw * 1.45f, kd, kh);
+            for (int c = 0; c < 12; c++)
+                pearlKeys.AddKey(new Vector3(ql + (1.50f + c) * u, ky, -0.020f), kw, kd, kh);
+            greyKeys.AddKey(new Vector3(ql + 13.6f * u, ky, -0.020f), kw * 1.35f, kd, kh);
+
+            greyKeys.AddKey(new Vector3(ql + 0.38f * u, ky, 0.000f), kw * 1.70f, kd, kh);
+            for (int c = 0; c < 11; c++)
+                pearlKeys.AddKey(new Vector3(ql + (1.80f + c) * u, ky, 0.000f), kw, kd, kh);
+            greyKeys.AddKey(new Vector3(ql + 13.4f * u, ky, 0.000f), kw * 1.85f, kd, kh);
+
+            greyKeys.AddKey(new Vector3(ql + 0.55f * u, ky, 0.020f), kw * 2.05f, kd, kh);
+            for (int c = 0; c < 10; c++)
+                pearlKeys.AddKey(new Vector3(ql + (2.15f + c) * u, ky, 0.020f), kw, kd, kh);
+            greyKeys.AddKey(new Vector3(ql + 13.2f * u, ky, 0.020f), kw * 2.15f, kd, kh);
+
+            greyKeys.AddKey(new Vector3(ql + 0.60f * u, ky, 0.040f), kw * 1.65f, kd, kh);
+            pearlKeys.AddKey(new Vector3(ql + 6.90f * u, ky, 0.040f), u * 8.4f, kd * 0.95f, kh * 0.92f);
+            greyKeys.AddKey(new Vector3(ql + 13.2f * u, ky, 0.040f), kw * 1.80f, kd, kh);
+
+            // Right 3x4 numeric/command pad
+            float nl = ql + 15.1f * u;
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 3; c++)
+                    greyKeys.AddKey(new Vector3(nl + c * u, ky, -0.040f + r * 0.020f), kw, kd, kh);
+
+            pearlKeys.Commit("NjeKbdPearl", kDeck, matPearlKey, matPearlTop);
+            greyKeys.Commit("NjeKbdGrey",   kDeck, matGreyKey,  matGreyTop);
+            // Coiled keyboard cord running to CRT
+            for (int c = 0; c < 6; c++)
+                CreateCyl($"KbdCoil_{c}", kbd, new Vector3(-0.12f, 0.018f, -0.105f - c * 0.014f), 0.009f, 0.009f, matRubber, new Vector3(90f, 0f, 0f));
+
+            // --- 5. RIGHT: HIGH-DETAIL TABLETOP GREENBAR SYSOUT PRINTER (x = +0.54m) ---
+            var prt = new Node3D { Name = "TabletopSysoutPrinter", Position = new Vector3(0.54f, 0.742f, 0.02f) };
+            vis.AddChild(prt);
+            foreach (float fx in new[] { -0.22f, 0.22f })
+                foreach (float fz in new[] { -0.17f, 0.17f })
+                    CreateCyl($"PrtFoot_{fx:0.0}_{fz:0.0}", prt, new Vector3(fx, 0.006f, fz), 0.015f, 0.012f, matRubber);
+
+            // Tiered IBM-style tabletop printer chassis + IBM blue front stripe
+            CreateBox("PrtLowerChassis", prt, new Vector3(0f, 0.068f, 0f),     new Vector3(0.52f, 0.115f, 0.40f), p.OffWhite);
+            CreateBox("PrtUpperDeckL",   prt, new Vector3(-0.225f, 0.150f, 0f),new Vector3(0.070f, 0.052f, 0.39f), p.OffWhite);
+            CreateBox("PrtUpperDeckR",   prt, new Vector3( 0.225f, 0.150f, 0f),new Vector3(0.070f, 0.052f, 0.39f), p.OffWhite);
+            CreateBox("PrtUpperFront",   prt, new Vector3(0f, 0.150f, 0.155f), new Vector3(0.385f, 0.052f, 0.085f), p.OffWhite);
+            CreateBox("PrtUpperRear",    prt, new Vector3(0f, 0.150f, -0.155f),new Vector3(0.385f, 0.052f, 0.085f), p.OffWhite);
+            CreateBox("PrtBlueFascia",   prt, new Vector3(0f, 0.160f, 0.201f), new Vector3(0.515f, 0.026f, 0.008f), matIbmBlue);
+            CreateBox("PrtCarriageWell", prt, new Vector3(0f, 0.128f, -0.01f), new Vector3(0.385f, 0.016f, 0.22f), p.MatteBlack);
+
+            // Platen roller, right-hand knurled advance knob, chrome paper-bail bar & steel carriage rail
+            CreateCyl("PrtPlatenRoller", prt, new Vector3(0f, 0.168f, -0.035f), 0.020f, 0.38f, matRubber, new Vector3(0f, 0f, 90f));
+            CreateCyl("PrtPlatenShaft",  prt, new Vector3(0.275f, 0.168f, -0.035f), 0.007f, 0.035f, matChrome, new Vector3(0f, 0f, 90f));
+            CreateCyl("PrtPlatenKnob",   prt, new Vector3(0.296f, 0.168f, -0.035f), 0.024f, 0.022f, p.Charcoal, new Vector3(0f, 0f, 90f));
+            CreateCyl("PrtGuideRail",    prt, new Vector3(0f, 0.148f,  0.048f), 0.007f, 0.385f, matChrome, new Vector3(0f, 0f, 90f));
+            CreateCyl("PrtPaperBail",    prt, new Vector3(0f, 0.194f, -0.020f), 0.004f, 0.375f, matChrome, new Vector3(0f, 0f, 90f));
+            // Left & right sprocket tractor units
+            foreach (float tx in new[] { -0.165f, 0.165f })
+                CreateBox($"PrtTractor_{tx:0.0}", prt, new Vector3(tx, 0.175f, -0.088f), new Vector3(0.032f, 0.042f, 0.055f), p.Charcoal);
+
+            // Animated ribbon-cartridge printhead sweeping along the steel guide rail
+            var head = new Node3D { Name = "DotMatrixPrintHead", Position = new Vector3(0f, 0.158f, 0.038f) };
+            prt.AddChild(head);
+            CreateBox("HeadCarriage", head, new Vector3(0f, 0f, 0f),     new Vector3(0.068f, 0.044f, 0.056f), p.Charcoal);
+            CreateBox("RibbonCart",   head, new Vector3(0f, 0.018f, 0.015f), new Vector3(0.095f, 0.018f, 0.036f), p.MatteBlack);
+            CreateBox("HeadFin",      head, new Vector3(0f, 0.010f, -0.022f),new Vector3(0.030f, 0.034f, 0.018f), matChrome);
+
+            // Hinged clear-acrylic acoustic dust cover with chrome side hinges
+            CreateBox("PrtCoverTop",    prt, new Vector3(0f, 0.222f,  0.052f), new Vector3(0.415f, 0.010f, 0.175f), p.ClearAcrylic, new Vector3(-16f, 0f, 0f));
+            CreateBox("PrtCoverFront",  prt, new Vector3(0f, 0.188f,  0.135f), new Vector3(0.415f, 0.038f, 0.008f), p.ClearAcrylic);
+            CreateCyl("PrtHingeL",      prt, new Vector3(-0.205f, 0.195f, -0.03f), 0.008f, 0.025f, matChrome, new Vector3(0f, 0f, 90f));
+            CreateCyl("PrtHingeR",      prt, new Vector3( 0.205f, 0.195f, -0.03f), 0.008f, 0.025f, matChrome, new Vector3(0f, 0f, 90f));
+
+            // Right-front 4-button membrane operator panel (READY / FF / LF / TOF)
+            CreateBox("PrtCtrlPanel", prt, new Vector3(0.225f, 0.178f, 0.115f), new Vector3(0.058f, 0.006f, 0.145f), p.Charcoal);
+            CreateBox("PrtBtnReady",  prt, new Vector3(0.225f, 0.183f, 0.068f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGreen);
+            CreateBox("PrtBtnFf",     prt, new Vector3(0.225f, 0.183f, 0.100f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonBlue);
+            CreateBox("PrtBtnLf",     prt, new Vector3(0.225f, 0.183f, 0.132f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGrey);
+            CreateBox("PrtBtnTof",    prt, new Vector3(0.225f, 0.183f, 0.164f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGrey);
+            var prtBadge = new Label3D
+            {
+                Text = "SYSOUT PRINTER",
+                FontSize = 15,
+                PixelSize = 0.00052f,
+                Modulate = new Color(0.95f, 0.97f, 1.0f),
+                Position = new Vector3(-0.12f, 0.160f, 0.206f)
+            };
+            prt.AddChild(prtBadge);
+
+            // Rear chrome wire catch rack + animated rising greenbar fanfold SYSOUT stack
+            CreateCyl("WireArmL", prt, new Vector3(-0.20f, 0.075f, -0.28f), 0.004f, 0.22f, matChrome, new Vector3(90f, 0f, 0f));
+            CreateCyl("WireArmR", prt, new Vector3( 0.20f, 0.075f, -0.28f), 0.004f, 0.22f, matChrome, new Vector3(90f, 0f, 0f));
+            CreateCyl("WireBarB", prt, new Vector3( 0.00f, 0.075f, -0.38f), 0.004f, 0.40f, matChrome, new Vector3(0f, 0f, 90f));
+
+            var stack = new Node3D { Name = "GreenbarStack", Position = new Vector3(0f, 0.022f, -0.295f) };
+            prt.AddChild(stack);
+            CreateBox("PaperBase", stack, Vector3.Zero, new Vector3(0.36f, 0.034f, 0.21f), p.FanfoldPaper);
             for (int b = 0; b < 3; b++)
-                CreateBox($"GreenStripe_{b}", stack, new Vector3(0f, 0.0185f, -0.07f + b * 0.07f), new Vector3(0.375f, 0.002f, 0.028f), matGreenBar);
-            // Paper sheet feeding out of tractor slot onto stack
-            CreateBox("PaperFeedSheet", vis, new Vector3(0.54f, 0.875f, -0.18f), new Vector3(0.37f, 0.18f, 0.006f), matPaper, new Vector3(34f, 0f, 0f));
+                CreateBox($"GreenStripe_{b}", stack, new Vector3(0f, 0.018f, -0.068f + b * 0.068f), new Vector3(0.355f, 0.002f, 0.026f), matGreenBar);
+
+            // Curved continuous greenbar sheet feeding out of platen onto rear stack
+            CreateBox("PaperFeedTop", prt, new Vector3(0f, 0.195f, -0.115f), new Vector3(0.35f, 0.115f, 0.005f), matPaper, new Vector3(52f, 0f, 0f));
+            CreateBox("PaperFeedMid", prt, new Vector3(0f, 0.110f, -0.215f), new Vector3(0.35f, 0.135f, 0.005f), matGreenBar, new Vector3(28f, 0f, 0f));
+
+            // --- 6. MATCHING OPERATOR SWIVEL CHAIR ---
+            BuildOperatorChair(vis, new Vector3(-0.02f, 0f, 0.66f), p.Charcoal, p.OffWhite);
         }
 
         private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)

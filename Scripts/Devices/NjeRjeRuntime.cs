@@ -38,6 +38,8 @@ namespace BullPen.Devices
         private Vector3 _greenbarBasePos;
         private Node3D _printHead;
         private Vector3 _printHeadBasePos;
+        private Label3D _consoleStatusText;
+        private string _lastCrtSnapshot = "";
         private AudioStreamPlayer3D _printAudio;
 
         private double _txFlashTimer;
@@ -94,6 +96,10 @@ namespace BullPen.Devices
 
             _printHead = visualRoot.FindChild("DotMatrixPrintHead", recursive: true, owned: false) as Node3D;
             if (_printHead != null) _printHeadBasePos = _printHead.Position;
+
+            _consoleStatusText = visualRoot.FindChild("ConsoleStatusText", recursive: true, owned: false) as Label3D;
+            _lastCrtSnapshot = "";
+            RefreshCrtStatusDisplay();
 
             if (!MainBootstrap.IsSelfTestMode && _printAudio == null && visualRoot != null)
             {
@@ -292,6 +298,8 @@ namespace BullPen.Devices
                 SetLed(_ledRxMat, _rxFlashTimer > 0.0 ? new Color(1.0f, 0.62f, 0.12f) : Colors.Black, _rxFlashTimer > 0.0 ? 2.2f : 0f);
             }
 
+            RefreshCrtStatusDisplay();
+
             // Tabletop greenbar printer animation & sound when SYSOUT arrives
             int queued = 0;
             lock (_lock) queued = _queuedPrintLines;
@@ -346,6 +354,29 @@ namespace BullPen.Devices
             if (mat == null) return;
             mat.Emission = emission;
             mat.EmissionEnergyMultiplier = energy;
+        }
+
+        private void RefreshCrtStatusDisplay()
+        {
+            if (_consoleStatusText == null || !GodotObject.IsInstanceValid(_consoleStatusText)) return;
+            string proto = ActiveProtocol == "RjeBsc3780" ? "RJE-3780" : "NJE-TCP";
+            int port = _boundRecord?.Port ?? (ActiveProtocol == "RjeBsc3780" ? 3780 : 175);
+            string loc = string.IsNullOrWhiteSpace(_boundRecord?.NjeLocalNode) ? "BULLPEN" : _boundRecord.NjeLocalNode;
+            string rem = string.IsNullOrWhiteSpace(_boundRecord?.NjeRemoteNode) ? "MVS38J" : _boundRecord.NjeRemoteNode;
+            string link = IsConnected ? "ONLINE" : (IsConnecting ? "DIALING..." : "OFFLINE");
+            string route = ActiveProtocol == "RjeBsc3780" ? $"RMT : {loc}" : $"NODE: {loc}->{rem}";
+            string snap =
+                $"IBM NJE/RJE CONSOLE\n" +
+                $"-------------------\n" +
+                $"MODE: {proto} :{port}\n" +
+                $"{route}\n" +
+                $"LINK: {link}\n" +
+                $"TX:{BytesSent}B RX:{BytesReceived}B";
+            if (snap != _lastCrtSnapshot)
+            {
+                _lastCrtSnapshot = snap;
+                _consoleStatusText.Text = snap;
+            }
         }
 
         private void AppendLog(string msg)
