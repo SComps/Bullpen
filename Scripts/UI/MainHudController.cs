@@ -834,20 +834,21 @@ namespace BullPen.UI
         private void HandleTerminal3DFocusRequested(string deviceId)
         {
             var node = _roomManager?.FindNode(deviceId);
-            if (node != null && (node.Terminal != null || node.VtTerminal != null))
+            if (node != null && (node.Terminal != null || node.VtTerminal != null || node.NjeRje != null))
                 OpenTerminal3DFocus(node);
         }
 
         public void OpenTerminal3DFocus(PlacedDeviceNode node)
         {
-            if (node == null || (node.Terminal == null && node.VtTerminal == null)) return;
+            if (node == null || (node.Terminal == null && node.VtTerminal == null && node.NjeRje == null)) return;
             _setupDialog.Visible = false;
             _terminalModal.Visible = false;
             if (_vtModal != null) _vtModal.Visible = false;
             if (_hardcopyModal != null) _hardcopyModal.Visible = false;
+            if (_njeRjeModal != null) _njeRjeModal.Visible = false;
             _printerModal.Visible = false;
 
-            Node3D screenTarget = (Node3D)(node.Terminal?.ScreenMesh ?? node.VtTerminal?.ScreenMesh) ?? node;
+            Node3D screenTarget = (Node3D)(node.Terminal?.ScreenMesh ?? node.VtTerminal?.ScreenMesh ?? node.NjeRje?.ScreenMesh) ?? node;
             _player.Enter3DTerminalFocus(screenTarget);
             _terminal3DOverlay.OpenForDevice(node);
             SyncModalState();

@@ -259,7 +259,7 @@ namespace BullPen.Player
                     {
                         var rec = _roomManager?.FindRecord(HoveredDeviceId);
                         var entry = rec != null ? DeviceCatalog.GetOrDefault(rec.ModelKey) : null;
-                        if (entry != null && entry.Category == DeviceCategory.Terminal)
+                        if (entry != null && (entry.Category == DeviceCategory.Terminal || entry.ModelType == DeviceModelType.NjeRjeStation))
                             Terminal3DFocusRequested?.Invoke(HoveredDeviceId);
                         else
                             DeviceInteractRequested?.Invoke(HoveredDeviceId);
@@ -310,7 +310,7 @@ namespace BullPen.Player
                 {
                     var rec = _roomManager?.FindRecord(HoveredDeviceId);
                     var entry = rec != null ? DeviceCatalog.GetOrDefault(rec.ModelKey) : null;
-                    if (entry != null && entry.Category == DeviceCategory.Terminal)
+                    if (entry != null && (entry.Category == DeviceCategory.Terminal || entry.ModelType == DeviceModelType.NjeRjeStation))
                     {
                         Terminal3DFocusRequested?.Invoke(HoveredDeviceId);
                         GetViewport().SetInputAsHandled();
@@ -333,7 +333,7 @@ namespace BullPen.Player
                 {
                     var rec = _roomManager?.FindRecord(HoveredDeviceId);
                     var entry = rec != null ? DeviceCatalog.GetOrDefault(rec.ModelKey) : null;
-                    if (entry != null && entry.Category == DeviceCategory.Terminal)
+                    if (entry != null && (entry.Category == DeviceCategory.Terminal || entry.ModelType == DeviceModelType.NjeRjeStation))
                     {
                         Terminal3DFocusRequested?.Invoke(HoveredDeviceId);
                         GetViewport().SetInputAsHandled();
@@ -646,10 +646,11 @@ namespace BullPen.Player
                                            entry.Category == DeviceCategory.CardEquipment)
                             ? entry.DisplayName
                             : $"{entry.DisplayName} [{rec.Label}]";
-                        string actions = entry.Category == DeviceCategory.Terminal
+                        bool has3DFocus = entry.Category == DeviceCategory.Terminal || entry.ModelType == DeviceModelType.NjeRjeStation;
+                        string actions = has3DFocus
                             ? (GamepadHelper.IsConnected
-                                ? $"E / {GamepadHelper.InteractLabel(GamepadHelper.GetFamily())} = Terminal UI  •  T / {GamepadHelper.FlyToggleLabel(GamepadHelper.GetFamily())} / R-Click = Focus 3D Screen"
-                                : "E / Click = Terminal UI  •  T / Right-Click = Focus 3D Screen")
+                                ? $"E / {GamepadHelper.InteractLabel(GamepadHelper.GetFamily())} = Console UI  •  T / {GamepadHelper.FlyToggleLabel(GamepadHelper.GetFamily())} / R-Click = Focus 3D Screen"
+                                : "E / Click = Console UI  •  T / Right-Click = Focus 3D Screen")
                             : (GamepadHelper.IsConnected
                                 ? $"Press E / {GamepadHelper.InteractLabel(GamepadHelper.GetFamily())} or Click to open"
                                 : "Press E or Click to open");

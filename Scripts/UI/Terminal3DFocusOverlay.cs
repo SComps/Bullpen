@@ -38,6 +38,8 @@ namespace BullPen.UI
         private J3270Session Session => _device?.Terminal?.Session;
         private Vt.VtSession VtSession => _device?.VtTerminal?.Session;
         private bool IsVt => _device?.VtTerminal != null;
+        private bool IsNjeRje => _device?.NjeRje != null;
+        private bool HasSupportedRuntime => _device != null && (_device.Terminal != null || _device.VtTerminal != null || _device.NjeRje != null);
 
         private void BuildUi()
         {
@@ -83,14 +85,14 @@ namespace BullPen.UI
         public void OpenForDevice(PlacedDeviceNode device)
         {
             _device = device;
-            if (_device?.Data == null || (_device.Terminal == null && _device.VtTerminal == null)) return;
+            if (_device?.Data == null || !HasSupportedRuntime) return;
 
             Visible = true;
             var f = GetViewport()?.GuiGetFocusOwner();
             if (f != null) f.ReleaseFocus();
 
-            // Match ComputerRoom: auto-connect if not already connected when entering 3D focus
-            if (!_device.IsConnected && !_device.IsConnecting && !string.IsNullOrWhiteSpace(_device.Data.Host))
+            // Auto-connect terminals when entering 3D focus (NJE/RJE stays on-demand via CONNECT or 2D Window)
+            if (!IsNjeRje && !_device.IsConnected && !_device.IsConnecting && !string.IsNullOrWhiteSpace(_device.Data.Host))
                 _ = _device.ConnectAsync();
 
             SyncStatusUi();
@@ -104,12 +106,18 @@ namespace BullPen.UI
 
         private void SyncStatusUi()
         {
-            if (_device == null || (_device.Terminal == null && _device.VtTerminal == null)) return;
+            if (!HasSupportedRuntime) return;
             bool hasPad = GamepadHelper.IsConnected;
             string exitHint = hasPad
                 ? $"Esc / {GamepadHelper.BackLabel(GamepadHelper.GetFamily())} / {GamepadHelper.FlyToggleLabel(GamepadHelper.GetFamily())}"
                 : "Esc";
             _exitBtn.Text = $"Step Back ({exitHint})";
+
+            if (IsNjeRje)
+            {
+                _statusLabel.Text = $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({_device.NjeRje.StatusText})  •  Type commands (CONNECT, $DN, $DA, Q SYSTEM, HELP)  •  '2D Window' for JCL & PDFs";
+                return;
+            }
 
             if (IsVt)
             {
@@ -128,16 +136,16 @@ namespace BullPen.UI
 
         public override void _Process(double delta)
         {
-            if (!Visible || _device == null || (_device.Terminal == null && _device.VtTerminal == null)) return;
+            if (!Visible || !HasSupportedRuntime) return;
             SyncStatusUi();
         }
 
         public override void _Input(InputEvent @event)
         {
-            if (!Visible || _device == null || (_device.Terminal == null && _device.VtTerminal == null)) return;
+            if (!Visible || !HasSupportedRuntime) return;
 
             // Direct mouse click onto the 3D CRT screen places the 3270 cursor (IBM 3270 only)
-            if (!IsVt && @event is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+            if (!IsVt && !IsNjeRje && @event is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
             {
                 var hoveredCtrl = GetViewport()?.GuiGetHoveredControl();
                 if (hoveredCtrl == null || hoveredCtrl.MouseFilter == MouseFilterEnum.Ignore)
@@ -164,6 +172,16 @@ namespace BullPen.UI
                 {
                     ExitRequested?.Invoke();
                     GetViewport().SetInputAsHandled();
+                    return;
+                }
+
+                if (IsNjeRje)
+                {
+                    if (_device.NjeRje.Handle3DKeyEvent(key))
+                    {
+                        MainframeAudioSynth.PlayKeyClick(this, DeviceModelType.Terminal3472);
+                        GetViewport().SetInputAsHandled();
+                    }
                     return;
                 }
 

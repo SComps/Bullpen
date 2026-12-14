@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BullPen.Core;
 using BullPen.NjeRje;
+using BullPen.Vt;
 using Godot;
 
 namespace BullPen.Devices
@@ -38,9 +39,19 @@ namespace BullPen.Devices
         private Vector3 _greenbarBasePos;
         private Node3D _printHead;
         private Vector3 _printHeadBasePos;
-        private Label3D _consoleStatusText;
+        private MeshInstance3D _screenMesh;
+        private ShaderMaterial _screenMat;
+        private static Shader _crtSharpShader;
+        private readonly VtSession _crtSession = new VtSession("VT220", 80, 24);
+        private readonly VtCrtTextureRenderer _crtRenderer = new VtCrtTextureRenderer(VtPhosphorMode.GreenP31);
+        private Texture2D _boundTex;
         private string _lastCrtSnapshot = "";
+        private string _cmdLine = "";
+        private bool _cursorVisible = true;
+        private double _cursorTimer;
         private AudioStreamPlayer3D _printAudio;
+
+        public MeshInstance3D ScreenMesh => _screenMesh;
 
         private double _txFlashTimer;
         private double _rxFlashTimer;
@@ -97,7 +108,30 @@ namespace BullPen.Devices
             _printHead = visualRoot.FindChild("DotMatrixPrintHead", recursive: true, owned: false) as Node3D;
             if (_printHead != null) _printHeadBasePos = _printHead.Position;
 
-            _consoleStatusText = visualRoot.FindChild("ConsoleStatusText", recursive: true, owned: false) as Label3D;
+            _screenMesh = visualRoot.FindChild("CrtScreen", recursive: true, owned: false) as MeshInstance3D;
+            if (_screenMesh != null)
+            {
+                if (_crtSharpShader == null)
+                {
+                    _crtSharpShader = new Shader
+                    {
+                        Code =
+                            "shader_type spatial;\n" +
+                            "render_mode unshaded, cull_back;\n" +
+                            "uniform sampler2D screen_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;\n" +
+                            "uniform float lod_bias = -0.75;\n" +
+                            "void fragment() {\n" +
+                            "    vec4 col = texture(screen_tex, UV, lod_bias);\n" +
+                            "    ALBEDO = col.rgb;\n" +
+                            "}\n"
+                    };
+                }
+                _screenMat = new ShaderMaterial { Shader = _crtSharpShader };
+                _screenMat.SetShaderParameter("screen_tex", _crtRenderer.Texture);
+                _screenMat.SetShaderParameter("lod_bias", -0.75f);
+                _screenMesh.MaterialOverride = _screenMat;
+                _boundTex = _crtRenderer.Texture;
+            }
             _lastCrtSnapshot = "";
             RefreshCrtStatusDisplay();
 
@@ -298,6 +332,12 @@ namespace BullPen.Devices
                 SetLed(_ledRxMat, _rxFlashTimer > 0.0 ? new Color(1.0f, 0.62f, 0.12f) : Colors.Black, _rxFlashTimer > 0.0 ? 2.2f : 0f);
             }
 
+            _cursorTimer += delta;
+            if (_cursorTimer >= 0.52)
+            {
+                _cursorTimer = 0.0;
+                _cursorVisible = !_cursorVisible;
+            }
             RefreshCrtStatusDisplay();
 
             // Tabletop greenbar printer animation & sound when SYSOUT arrives
@@ -356,26 +396,134 @@ namespace BullPen.Devices
             mat.EmissionEnergyMultiplier = energy;
         }
 
+        /// <summary>
+        /// Direct 3D CRT keyboard input handler when the user focuses the NJE/RJE console in 3D (T / Right-Click).
+        /// Supports built-in local commands (CONNECT, DISCONNECT, CLEAR, HELP) and forwards all other commands
+        /// ($DN, $DA, Q SYSTEM, etc.) directly over the active NJE-TCP or BSC 3780 RJE link.
+        /// </summary>
+        public bool Handle3DKeyEvent(InputEventKey key)
+        {
+            if (key == null || !key.Pressed) return false;
+
+            if (key.Keycode == Key.Backspace)
+            {
+                if (_cmdLine.Length > 0)
+                    _cmdLine = _cmdLine.Substring(0, _cmdLine.Length - 1);
+                _lastCrtSnapshot = "";
+                return true;
+            }
+            if (key.Keycode == Key.Enter || key.Keycode == Key.KpEnter)
+            {
+                string cmd = _cmdLine.Trim();
+                _cmdLine = "";
+                _lastCrtSnapshot = "";
+                if (!string.IsNullOrEmpty(cmd))
+                    ExecuteConsoleCommand(cmd);
+                return true;
+            }
+            if (key.Unicode >= 32 && key.Unicode < 127 && !key.CtrlPressed && !key.AltPressed)
+            {
+                if (_cmdLine.Length < 70)
+                    _cmdLine += (char)key.Unicode;
+                _lastCrtSnapshot = "";
+                return true;
+            }
+            return false;
+        }
+
+        private void ExecuteConsoleCommand(string cmd)
+        {
+            string upper = cmd.ToUpperInvariant();
+            if (upper == "HELP" || upper == "?")
+            {
+                AppendLog("3D Console Commands: CONNECT | DISCONNECT | CLEAR | $DN | $DA | Q SYSTEM");
+                AppendLog("Or click '2D Window' to configure host/protocol, submit JCL decks, or open PDFs.");
+            }
+            else if (upper == "CONNECT" || upper == "CONN")
+            {
+                _ = ConnectAsync(_boundRecord);
+            }
+            else if (upper == "DISCONNECT" || upper == "DISC" || upper == "SIGNOFF")
+            {
+                Disconnect();
+            }
+            else if (upper == "CLEAR" || upper == "CLS")
+            {
+                lock (_lock)
+                {
+                    _consoleLog.Clear();
+                    Interlocked.Increment(ref _logVersion);
+                }
+            }
+            else
+            {
+                _ = SendCommandAsync(cmd);
+            }
+        }
+
         private void RefreshCrtStatusDisplay()
         {
-            if (_consoleStatusText == null || !GodotObject.IsInstanceValid(_consoleStatusText)) return;
+            if (_screenMesh == null || !GodotObject.IsInstanceValid(_screenMesh)) return;
+
             string proto = ActiveProtocol == "RjeBsc3780" ? "RJE-3780" : "NJE-TCP";
             int port = _boundRecord?.Port ?? (ActiveProtocol == "RjeBsc3780" ? 3780 : 175);
+            string host = string.IsNullOrWhiteSpace(_boundRecord?.Host) ? "127.0.0.1" : _boundRecord.Host;
             string loc = string.IsNullOrWhiteSpace(_boundRecord?.NjeLocalNode) ? "BULLPEN" : _boundRecord.NjeLocalNode;
             string rem = string.IsNullOrWhiteSpace(_boundRecord?.NjeRemoteNode) ? "MVS38J" : _boundRecord.NjeRemoteNode;
             string link = IsConnected ? "ONLINE" : (IsConnecting ? "DIALING..." : "OFFLINE");
-            string route = ActiveProtocol == "RjeBsc3780" ? $"RMT : {loc}" : $"NODE: {loc}->{rem}";
-            string snap =
-                $"IBM NJE/RJE CONSOLE\n" +
-                $"-------------------\n" +
-                $"MODE: {proto} :{port}\n" +
-                $"{route}\n" +
-                $"LINK: {link}\n" +
-                $"TX:{BytesSent}B RX:{BytesReceived}B";
-            if (snap != _lastCrtSnapshot)
+            string route = ActiveProtocol == "RjeBsc3780" ? $"RMT:{loc}" : $"{loc}->{rem}";
+            int jobsCount;
+            lock (_lock) jobsCount = _receivedJobs.Count;
+
+            string key = $"{proto}|{host}:{port}|{route}|{link}|{BytesSent}|{BytesReceived}|{jobsCount}|{LogVersion}|{_cmdLine}|{_cursorVisible}";
+            if (key == _lastCrtSnapshot) return;
+            _lastCrtSnapshot = key;
+
+            var sb = new System.Text.StringBuilder(2048);
+            // Reverse-video IBM console header bar (row 1)
+            string hdr = $" IBM NJE/RJE COMMUNICATIONS CONSOLE  [{proto}]  {route}".PadRight(80);
+            if (hdr.Length > 80) hdr = hdr.Substring(0, 80);
+            sb.Append("\x1B[2J\x1B[H\x1B[7m").Append(hdr).Append("\x1B[0m\r\n");
+
+            // Status bar (row 2) + divider (row 3)
+            string st = $" HOST: {host}:{port}   LINK: {link}   TX:{BytesSent}B  RX:{BytesReceived}B  JOBS:{jobsCount}";
+            if (st.Length > 80) st = st.Substring(0, 80);
+            sb.Append("\x1B[1m").Append(st).Append("\x1B[0m\r\n");
+            sb.Append(new string('-', 80)).Append("\r\n");
+
+            // Scrolling console log (rows 4..21 = 18 lines)
+            var log = GetLogSnapshot();
+            int start = Math.Max(0, log.Count - 18);
+            for (int i = 0; i < 18; i++)
             {
-                _lastCrtSnapshot = snap;
-                _consoleStatusText.Text = snap;
+                int idx = start + i;
+                if (idx < log.Count)
+                {
+                    string ln = log[idx];
+                    if (ln.Length > 79) ln = ln.Substring(0, 79);
+                    sb.Append(ln);
+                }
+                sb.Append("\r\n");
+            }
+
+            // Divider (row 22) + interactive command prompt (row 23) + hint (row 24)
+            sb.Append(new string('-', 80)).Append("\r\n");
+            string prompt = $"CMD> {_cmdLine}";
+            if (prompt.Length > 78) prompt = prompt.Substring(0, 78);
+            sb.Append("\x1B[1m").Append(prompt).Append("\x1B[0m");
+            // Save cursor position at end of CMD> prompt, write row 24 hint, then restore cursor
+            sb.Append("\x1B[24;1H\x1B[2m Type CONNECT, $DN, $DA, Q SYSTEM, HELP (Enter=Send, Esc=Step Back)\x1B[0m");
+            sb.Append($"\x1B[23;{prompt.Length + 1}H");
+
+            _crtSession.ResetTerminal(80, 24);
+            byte[] bytes = System.Text.Encoding.ASCII.GetBytes(sb.ToString());
+            _crtSession.FeedHostBytes(bytes, 0, bytes.Length);
+            _crtRenderer.Render(_crtSession, _cursorVisible);
+
+            if (_screenMat != null && _boundTex != _crtRenderer.Texture)
+            {
+                _boundTex = _crtRenderer.Texture;
+                _screenMat.SetShaderParameter("screen_tex", _boundTex);
             }
         }
 
@@ -409,6 +557,8 @@ namespace BullPen.Devices
         public void Dispose()
         {
             Disconnect();
+            _crtSession.Dispose();
+            _crtRenderer.Dispose();
         }
     }
 }

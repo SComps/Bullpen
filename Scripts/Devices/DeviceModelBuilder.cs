@@ -3222,22 +3222,16 @@ namespace BullPen.Devices
             CreateBox("CrtBezelBot",    crt, new Vector3(0f, 0.102f, 0.160f), new Vector3(0.40f, 0.052f, 0.024f), p.Charcoal);
             CreateBox("CrtBezelL",      crt, new Vector3(-0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
             CreateBox("CrtBezelR",      crt, new Vector3( 0.184f, 0.255f, 0.160f), new Vector3(0.032f, 0.265f, 0.024f), p.Charcoal);
-            CreateBox("ConsoleScreen",  crt, new Vector3(0f, 0.256f, 0.150f), new Vector3(0.338f, 0.260f, 0.008f), matCrtGlass);
-            // Live dynamic phosphor-green status display rendered right on the 3D CRT!
-            var crtText = new Label3D
+            CreateBox("CrtScreenBack",  crt, new Vector3(0f, 0.256f, 0.146f), new Vector3(0.342f, 0.264f, 0.008f), p.MatteBlack);
+            // Real 80x24 Hi-DPI CRT QuadMesh (same shader & 3D direct-focus system as IBM 3278/3279 & DEC VT220)
+            var crtQuad = new MeshInstance3D
             {
-                Name = "ConsoleStatusText",
-                Text = "IBM NJE/RJE CONSOLE\n-------------------\nMODE: NJE-TCP :175\nNODE: BULLPEN->MVS38J\nLINK: OFFLINE\nTX: 0 B   RX: 0 B",
-                FontSize = 18,
-                PixelSize = 0.00050f,
-                LineSpacing = 3.0f,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
-                Modulate = new Color(0.28f, 1.0f, 0.56f),
-                OutlineSize = 0,
-                Position = new Vector3(-0.142f, 0.352f, 0.156f)
+                Name = "CrtScreen",
+                Mesh = new QuadMesh { Size = new Vector2(0.336f, 0.258f) },
+                MaterialOverride = matCrtGlass,
+                Position = new Vector3(0f, 0.256f, 0.153f)
             };
-            crt.AddChild(crtText);
+            crt.AddChild(crtQuad);
             // Lower bezel IBM badge + brightness/contrast rotary dials + power LED
             CreateBox("CrtBadge",       crt, new Vector3(-0.135f, 0.102f, 0.174f), new Vector3(0.068f, 0.022f, 0.004f), matIbmBlue);
             CreateCyl("CrtKnobBright",  crt, new Vector3( 0.115f, 0.102f, 0.176f), 0.011f, 0.012f, p.MatteBlack, new Vector3(90f, 0f, 0f));
