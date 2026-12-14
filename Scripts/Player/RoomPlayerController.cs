@@ -45,7 +45,7 @@ namespace BullPen.Player
         private Vector3 _focusWorldPos;
         private Basis _focusWorldBasis;
         private float _savedDefaultFov = 72f;
-        private const float FocusTargetFov = 48f;
+        private const float FocusTargetFov = 40f;
 
         public void SetDefaultFov(float fov)
         {
@@ -125,11 +125,33 @@ namespace BullPen.Player
             if (screenNode == null || Camera == null) return;
             _savedDefaultFov = Camera.Fov > 50f ? Camera.Fov : _savedDefaultFov;
 
-            // CrtScreen's local +Z points straight out the front of the CRT glass
+            // CrtScreen's local +Z points straight out the front of the CRT glass.
+            // Compute exact camera distance from the CRT quad's world dimensions so the
+            // active screen fills ~80% of the viewport height (above the slim bottom ribbon).
             Vector3 screenPos = screenNode.GlobalPosition;
             Vector3 screenFwd = screenNode.GlobalTransform.Basis.Z.Normalized();
-            _focusWorldPos = screenPos + screenFwd * 0.56f + Vector3.Up * 0.008f;
-            _focusWorldBasis = Transform3D.Identity.LookingAt(screenPos - _focusWorldPos, Vector3.Up).Basis;
+
+            float glassW = 0.34f;
+            float glassH = 0.25f;
+            if (screenNode is MeshInstance3D mi && mi.Mesh is QuadMesh qm)
+            {
+                Vector3 scale = screenNode.GlobalTransform.Basis.Scale;
+                glassW = Mathf.Max(0.12f, qm.Size.X * scale.X);
+                glassH = Mathf.Max(0.10f, qm.Size.Y * scale.Y);
+            }
+
+            float tanHalfFov = Mathf.Tan(Mathf.DegToRad(FocusTargetFov * 0.5f));
+            Vector2 vpSize = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280f, 720f);
+            float aspect = vpSize.Y > 1f ? (vpSize.X / vpSize.Y) : (16f / 9f);
+
+            float distV = (glassH * 0.5f) / (0.80f * tanHalfFov);
+            float distH = (glassW * 0.5f) / (0.88f * tanHalfFov * aspect);
+            float dist = Mathf.Clamp(Mathf.Max(distV, distH), 0.20f, 0.72f);
+
+            // Slight downward aim offset keeps the CRT glass comfortably above the bottom cheat-sheet ribbon
+            Vector3 lookTarget = screenPos - Vector3.Up * (glassH * 0.035f);
+            _focusWorldPos = lookTarget + screenFwd * dist;
+            _focusWorldBasis = Transform3D.Identity.LookingAt(lookTarget - _focusWorldPos, Vector3.Up).Basis;
 
             Is3DTerminalFocused = true;
             _returningFrom3DFocus = false;

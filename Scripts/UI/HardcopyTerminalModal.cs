@@ -38,6 +38,9 @@ namespace BullPen.UI
         private PanelContainer _greenbarFrame;
         private ScrollContainer _greenbarScroll;
         private DecwriterGreenbarCanvas _greenbarCanvas;
+        private Button _tailBtn;
+        private bool _followTail = true;
+        private bool _programmaticScroll;
         private Label _feedbackLabel;
 
         // ASR-33 Paper Tape Panel
@@ -171,6 +174,10 @@ namespace BullPen.UI
             saveBtn.Pressed += OnSavePaper;
             connRow.AddChild(saveBtn);
 
+            _tailBtn = new Button { Text = "Tail: ON", CustomMinimumSize = new Vector2(72, 24), FocusMode = FocusModeEnum.None };
+            _tailBtn.Pressed += ScrollToTail;
+            connRow.AddChild(_tailBtn);
+
             // Column Ruler + Paper Roll / Fanfold View
             // The ruler always uses a plain system monospace; the paper view font is set
             // per-device in OpenForDevice() once we know whether this is a DECWriter III
@@ -227,6 +234,28 @@ namespace BullPen.UI
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
             _greenbarFrame.AddChild(_greenbarScroll);
+            var gbVbar = _greenbarScroll.GetVScrollBar();
+            if (gbVbar != null)
+            {
+                gbVbar.ValueChanged += _ =>
+                {
+                    if (_programmaticScroll) return;
+                    double maxScroll = Math.Max(0.0, gbVbar.MaxValue - gbVbar.Page);
+                    _followTail = maxScroll <= 2.0 || gbVbar.Value >= maxScroll - 24.0;
+                    UpdateTailButtonUi();
+                };
+            }
+            var pvVbar = _paperView.GetVScrollBar();
+            if (pvVbar != null)
+            {
+                pvVbar.ValueChanged += _ =>
+                {
+                    if (_programmaticScroll) return;
+                    double maxScroll = Math.Max(0.0, pvVbar.MaxValue - pvVbar.Page);
+                    _followTail = maxScroll <= 2.0 || pvVbar.Value >= maxScroll - 2.0;
+                    UpdateTailButtonUi();
+                };
+            }
 
             _greenbarCanvas = new DecwriterGreenbarCanvas
             {
@@ -478,6 +507,8 @@ namespace BullPen.UI
 
             _lastBufVer = -1;
             _lastTapeVer = -1;
+            _followTail = true;
+            UpdateTailButtonUi();
             Visible = true;
             SyncStatus();
             SyncPaperText();
@@ -558,6 +589,51 @@ namespace BullPen.UI
             _connectBtn.AddThemeStyleboxOverride("normal", conn ? _disconnectRedStyle : _connectGreenStyle);
         }
 
+        private void UpdateTailButtonUi()
+        {
+            if (_tailBtn == null) return;
+            _tailBtn.Text = _followTail ? "Tail: ON" : "Jump to Tail";
+            if (_followTail)
+                _tailBtn.AddThemeStyleboxOverride("normal", _connectGreenStyle);
+            else
+                _tailBtn.AddThemeStyleboxOverride("normal", _activeBlueStyle);
+        }
+
+        private void ScrollToTail()
+        {
+            _followTail = true;
+            UpdateTailButtonUi();
+            if (Tty == null) return;
+
+            if (!Tty.HasPaperTape && _greenbarScroll != null)
+            {
+                Callable.From(() =>
+                {
+                    if (!GodotObject.IsInstanceValid(_greenbarScroll)) return;
+                    var vbar = _greenbarScroll.GetVScrollBar();
+                    if (vbar != null)
+                    {
+                        _programmaticScroll = true;
+                        _greenbarScroll.ScrollVertical = (int)Math.Max(0, vbar.MaxValue - vbar.Page);
+                        _programmaticScroll = false;
+                    }
+                }).CallDeferred();
+            }
+            else if (_paperView != null)
+            {
+                int lines = _paperView.GetLineCount();
+                if (lines > 0)
+                {
+                    _programmaticScroll = true;
+                    int lastLine = lines - 1;
+                    _paperView.SetCaretLine(lastLine);
+                    _paperView.SetCaretColumn(_paperView.GetLine(lastLine).Length);
+                    _paperView.ScrollVertical = lines;
+                    _programmaticScroll = false;
+                }
+            }
+        }
+
         private void SyncPaperText()
         {
             if (Tty == null) return;
@@ -568,25 +644,45 @@ namespace BullPen.UI
 
             if (!Tty.HasPaperTape && _greenbarCanvas != null)
             {
+                bool stickToBottom = _followTail;
                 _greenbarCanvas.SetText(text);
-                Callable.From(() =>
+                if (stickToBottom)
                 {
-                    if (!GodotObject.IsInstanceValid(_greenbarScroll)) return;
-                    var vbar = _greenbarScroll.GetVScrollBar();
-                    if (vbar != null) _greenbarScroll.ScrollVertical = (int)vbar.MaxValue;
-                }).CallDeferred();
+                    Callable.From(() =>
+                    {
+                        if (!GodotObject.IsInstanceValid(_greenbarScroll) || !_followTail) return;
+                        var vbar = _greenbarScroll.GetVScrollBar();
+                        if (vbar != null)
+                        {
+                            _programmaticScroll = true;
+                            _greenbarScroll.ScrollVertical = (int)Math.Max(0, vbar.MaxValue - vbar.Page);
+                            _programmaticScroll = false;
+                        }
+                    }).CallDeferred();
+                }
                 return;
             }
 
+            bool tailAsr = _followTail;
+            double savedScroll = _paperView.ScrollVertical;
+            _programmaticScroll = true;
             _paperView.Text = text;
             int lines = _paperView.GetLineCount();
             if (lines > 0)
             {
-                int lastLine = lines - 1;
-                _paperView.SetCaretLine(lastLine);
-                _paperView.SetCaretColumn(_paperView.GetLine(lastLine).Length);
-                _paperView.ScrollVertical = lines;
+                if (tailAsr)
+                {
+                    int lastLine = lines - 1;
+                    _paperView.SetCaretLine(lastLine);
+                    _paperView.SetCaretColumn(_paperView.GetLine(lastLine).Length);
+                    _paperView.ScrollVertical = lines;
+                }
+                else
+                {
+                    _paperView.ScrollVertical = savedScroll;
+                }
             }
+            _programmaticScroll = false;
         }
 
         private void SyncTapeUi()
@@ -635,11 +731,39 @@ namespace BullPen.UI
                 var focus = GetViewport().GuiGetFocusOwner();
                 if (focus is LineEdit) return;
 
+                // Scrollback navigation keys (PgUp / PgDn / End) when viewing paper
+                if (key.Keycode == Key.Pageup || key.Keycode == Key.Pagedown || key.Keycode == Key.End)
+                {
+                    if (key.Keycode == Key.End)
+                    {
+                        ScrollToTail();
+                    }
+                    else if (!Tty.HasPaperTape && _greenbarScroll != null)
+                    {
+                        var vbar = _greenbarScroll.GetVScrollBar();
+                        if (vbar != null)
+                        {
+                            double step = Math.Max(120.0, vbar.Page * 0.8);
+                            double next = key.Keycode == Key.Pageup ? vbar.Value - step : vbar.Value + step;
+                            _greenbarScroll.ScrollVertical = (int)Math.Clamp(next, 0.0, Math.Max(0.0, vbar.MaxValue - vbar.Page));
+                        }
+                    }
+                    else if (_paperView != null)
+                    {
+                        double step = 18.0;
+                        double next = key.Keycode == Key.Pageup ? _paperView.ScrollVertical - step : _paperView.ScrollVertical + step;
+                        _paperView.ScrollVertical = Math.Max(0.0, next);
+                    }
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+
                 // Allow typing whenever connected OR in LOCAL mode
                 if (!Tty.IsConnected && !Tty.LocalMode) return;
 
                 if (key.CtrlPressed && !key.AltPressed && key.Keycode >= Key.A && key.Keycode <= Key.Z)
                 {
+                    if (!_followTail) ScrollToTail();
                     Tty.SendControlByte((byte)(1 + (key.Keycode - Key.A)));
                     MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
@@ -648,6 +772,7 @@ namespace BullPen.UI
 
                 if (key.Keycode == Key.Enter || key.Keycode == Key.KpEnter)
                 {
+                    if (!_followTail) ScrollToTail();
                     Tty.SendEnter();
                     MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
@@ -655,6 +780,7 @@ namespace BullPen.UI
                 }
                 if (key.Keycode == Key.Backspace)
                 {
+                    if (!_followTail) ScrollToTail();
                     Tty.SendBackspace();
                     MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
@@ -662,6 +788,7 @@ namespace BullPen.UI
                 }
                 if (key.Keycode == Key.Tab)
                 {
+                    if (!_followTail) ScrollToTail();
                     Tty.SendControlByte(0x09);
                     MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
@@ -669,6 +796,7 @@ namespace BullPen.UI
                 }
                 if (!key.CtrlPressed && !key.AltPressed && key.Unicode >= 32 && key.Unicode <= 126)
                 {
+                    if (!_followTail) ScrollToTail();
                     Tty.TypeChar((char)key.Unicode);
                     MainframeAudioSynth.PlayKeyClick(this, _device.CatalogEntry.ModelType);
                     GetViewport().SetInputAsHandled();
