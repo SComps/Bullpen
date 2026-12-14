@@ -854,6 +854,13 @@ namespace BullPen.Devices
             CreateBox("LowerPaperShelf", vis, new Vector3(0f, 0.22f, -0.02f), new Vector3(0.80f, 0.028f, 0.46f), p.SteelFrame);
             CreateBox("FanfoldSupplyBox", vis, new Vector3(0f, 0.31f, -0.02f), new Vector3(0.44f, 0.14f, 0.32f), p.Greenbar);
 
+            var unit = new Node3D { Name = "ProprinterXlUnit", Position = Vector3.Zero };
+            vis.AddChild(unit);
+            BuildProprinterXlUnit(unit, p);
+        }
+
+        private static void BuildProprinterXlUnit(Node3D vis, DeviceMaterialPalette p)
+        {
             CreateBox("ChassisLowerBase", vis, new Vector3(0f, 0.785f, 0.0f), new Vector3(0.66f, 0.045f, 0.42f), p.Charcoal);
             CreateBox("ChassisRearDeck", vis, new Vector3(0.06f, 0.855f, -0.10f), new Vector3(0.54f, 0.13f, 0.22f), p.OffWhite);
             CreateBox("ChassisFrontSlope", vis, new Vector3(0.075f, 0.835f, 0.11f), new Vector3(0.51f, 0.095f, 0.20f), p.OffWhite);
@@ -3110,37 +3117,38 @@ namespace BullPen.Devices
                 new Color(0.02f, 0.09f, 0.05f),
                 new Color(0.06f, 0.26f, 0.14f),
                 0.55f);
-            var matGreenBar = DeviceMaterialPalette.MakeLit(new Color(0.74f, 0.90f, 0.76f), null, 0.0f, 0.16f);
-            var matPaper    = DeviceMaterialPalette.MakeLit(new Color(0.94f, 0.96f, 0.92f), null, 0.0f, 0.18f);
 
-            // --- 1. TELECOM OPERATOR DESK (1.68m x 0.82m, top at y = 0.74m) ---
-            CreateBox("DeskTop", vis, new Vector3(0f, 0.725f, 0f), new Vector3(1.68f, 0.034f, 0.82f), matDeskTop);
+            // --- 1. WIDENED TELECOM OPERATOR DESK (2.06m x 0.84m, top at y = 0.74m) ---
+            CreateBox("DeskTop", vis, new Vector3(0f, 0.725f, 0f), new Vector3(2.06f, 0.034f, 0.84f), matDeskTop);
             // Dark rubber T-molding edge trim around desktop
-            CreateBox("DeskTrimF", vis, new Vector3(0f, 0.725f,  0.412f), new Vector3(1.686f, 0.036f, 0.008f), matDeskTrim);
-            CreateBox("DeskTrimB", vis, new Vector3(0f, 0.725f, -0.412f), new Vector3(1.686f, 0.036f, 0.008f), matDeskTrim);
-            CreateBox("DeskTrimL", vis, new Vector3(-0.842f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.824f), matDeskTrim);
-            CreateBox("DeskTrimR", vis, new Vector3( 0.842f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.824f), matDeskTrim);
+            CreateBox("DeskTrimF", vis, new Vector3(0f, 0.725f,  0.422f), new Vector3(2.066f, 0.036f, 0.008f), matDeskTrim);
+            CreateBox("DeskTrimB", vis, new Vector3(0f, 0.725f, -0.422f), new Vector3(2.066f, 0.036f, 0.008f), matDeskTrim);
+            CreateBox("DeskTrimL", vis, new Vector3(-1.032f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.844f), matDeskTrim);
+            CreateBox("DeskTrimR", vis, new Vector3( 1.032f, 0.725f, 0f), new Vector3(0.008f, 0.036f, 0.844f), matDeskTrim);
             // Steel frame, modesty panel, legs & chrome leveling glides
-            CreateBox("DeskModesty", vis, new Vector3(0f, 0.46f, -0.355f), new Vector3(1.56f, 0.48f, 0.026f), matSteel);
-            foreach (float lx in new[] { -0.78f, 0.78f })
+            CreateBox("DeskModesty", vis, new Vector3(0f, 0.46f, -0.365f), new Vector3(1.94f, 0.48f, 0.026f), matSteel);
+            foreach (float lx in new[] { -0.97f, 0.97f })
             {
-                CreateBox($"DeskLeg_{lx:0.0}", vis, new Vector3(lx, 0.36f, 0f), new Vector3(0.044f, 0.70f, 0.74f), matSteel);
-                foreach (float lz in new[] { -0.32f, 0.32f })
+                CreateBox($"DeskLeg_{lx:0.0}", vis, new Vector3(lx, 0.36f, 0f), new Vector3(0.044f, 0.70f, 0.76f), matSteel);
+                foreach (float lz in new[] { -0.33f, 0.33f })
                     CreateCyl($"DeskGlide_{lx:0.0}_{lz:0.0}", vis, new Vector3(lx, 0.010f, lz), 0.020f, 0.020f, matChrome);
             }
             // Left 2-drawer steel pedestal with brushed aluminum pulls & lock cylinder
-            CreateBox("DeskPedestal", vis, new Vector3(-0.56f, 0.38f, 0.01f), new Vector3(0.38f, 0.64f, 0.68f), matSteel);
-            CreateBox("DeskDrawer1", vis, new Vector3(-0.56f, 0.56f, 0.354f), new Vector3(0.34f, 0.145f, 0.016f), p.OffWhite);
-            CreateBox("DeskDrawer2", vis, new Vector3(-0.56f, 0.34f, 0.354f), new Vector3(0.34f, 0.255f, 0.016f), p.OffWhite);
-            CreateBox("DrawerPull1", vis, new Vector3(-0.56f, 0.575f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
-            CreateBox("DrawerPull2", vis, new Vector3(-0.56f, 0.395f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
-            CreateCyl("DrawerLock",  vis, new Vector3(-0.42f, 0.61f, 0.365f), 0.008f, 0.010f, matChrome, new Vector3(90f, 0f, 0f));
+            CreateBox("DeskPedestal", vis, new Vector3(-0.74f, 0.38f, 0.01f), new Vector3(0.38f, 0.64f, 0.68f), matSteel);
+            CreateBox("DeskDrawer1", vis, new Vector3(-0.74f, 0.56f, 0.354f), new Vector3(0.34f, 0.145f, 0.016f), p.OffWhite);
+            CreateBox("DeskDrawer2", vis, new Vector3(-0.74f, 0.34f, 0.354f), new Vector3(0.34f, 0.255f, 0.016f), p.OffWhite);
+            CreateBox("DrawerPull1", vis, new Vector3(-0.74f, 0.575f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
+            CreateBox("DrawerPull2", vis, new Vector3(-0.74f, 0.395f, 0.368f), new Vector3(0.11f, 0.014f, 0.016f), matChrome);
+            CreateCyl("DrawerLock",  vis, new Vector3(-0.60f, 0.61f, 0.365f), 0.008f, 0.010f, matChrome, new Vector3(90f, 0f, 0f));
+            // Under-desk greenbar fanfold paper supply shelf beneath the right-hand Proprinter XL
+            CreateBox("PrtPaperShelf", vis, new Vector3(0.62f, 0.20f, -0.02f), new Vector3(0.64f, 0.026f, 0.44f), matSteel);
+            CreateBox("PrtSupplyBox",  vis, new Vector3(0.62f, 0.29f, -0.02f), new Vector3(0.44f, 0.14f, 0.32f), p.Greenbar);
             // Rear desktop cable grommets
-            CreateCyl("GrommetL", vis, new Vector3(-0.48f, 0.743f, -0.34f), 0.028f, 0.005f, matRubber);
-            CreateCyl("GrommetR", vis, new Vector3( 0.44f, 0.743f, -0.34f), 0.028f, 0.005f, matRubber);
+            CreateCyl("GrommetL", vis, new Vector3(-0.68f, 0.743f, -0.35f), 0.028f, 0.005f, matRubber);
+            CreateCyl("GrommetR", vis, new Vector3( 0.56f, 0.743f, -0.35f), 0.028f, 0.005f, matRubber);
 
-            // --- 2. LEFT: IBM 3865 / 3780 TELECOM MODEM & LINE CONTROLLER (x = -0.54m) ---
-            var modem = new Node3D { Name = "ModemUnit", Position = new Vector3(-0.54f, 0.742f, -0.13f) };
+            // --- 2. LEFT: IBM 3865 / 3780 TELECOM MODEM & LINE CONTROLLER (x = -0.72m) ---
+            var modem = new Node3D { Name = "ModemUnit", Position = new Vector3(-0.72f, 0.742f, -0.14f) };
             vis.AddChild(modem);
             // Rubber feet + stepped enclosure
             foreach (float fx in new[] { -0.19f, 0.19f })
@@ -3190,8 +3198,8 @@ namespace BullPen.Devices
             // Rear RS-232 telecom cable curving into grommet
             CreateCyl("ModemCable", modem, new Vector3(0.06f, 0.055f, -0.205f), 0.007f, 0.09f, matRubber, new Vector3(72f, 0f, 0f));
 
-            // --- 3. FRONT-LEFT: DESKTOP JCL CARD READER / HOPPER (x = -0.54m, z = +0.23m) ---
-            var hopper = new Node3D { Name = "DesktopCardHopper", Position = new Vector3(-0.54f, 0.742f, 0.23f) };
+            // --- 3. FRONT-LEFT: DESKTOP JCL CARD READER / HOPPER (x = -0.72m, z = +0.23m) ---
+            var hopper = new Node3D { Name = "DesktopCardHopper", Position = new Vector3(-0.72f, 0.742f, 0.23f) };
             vis.AddChild(hopper);
             CreateBox("HopperHousing",  hopper, new Vector3(0f, 0.038f, 0f),      new Vector3(0.32f, 0.072f, 0.19f), p.OffWhite);
             CreateBox("HopperBlueTrim", hopper, new Vector3(0f, 0.068f, 0.096f),  new Vector3(0.31f, 0.014f, 0.006f), matIbmBlue);
@@ -3205,8 +3213,8 @@ namespace BullPen.Devices
             CreateBox("BtnStop",  hopper, new Vector3(0.122f, 0.080f, -0.010f), new Vector3(0.024f, 0.014f, 0.022f), p.ButtonRed);
             CreateBox("BtnNpro",  hopper, new Vector3(0.122f, 0.080f,  0.025f), new Vector3(0.024f, 0.014f, 0.022f), p.ButtonBlue);
 
-            // --- 4. CENTER: SCULPTED OPERATOR CRT CONSOLE & KEYCAPBATCH KEYBOARD (x = -0.02m) ---
-            var crt = new Node3D { Name = "OperatorCrt", Position = new Vector3(-0.02f, 0.742f, -0.10f) };
+            // --- 4. CENTER: SCULPTED OPERATOR CRT CONSOLE & KEYCAPBATCH KEYBOARD (x = -0.14m) ---
+            var crt = new Node3D { Name = "OperatorCrt", Position = new Vector3(-0.14f, 0.742f, -0.10f) };
             vis.AddChild(crt);
             // Swivel pedestal base
             CreateBox("CrtPedestal",    crt, new Vector3(0f, 0.018f, 0.01f),  new Vector3(0.32f, 0.032f, 0.30f), p.PebbleGrey);
@@ -3239,7 +3247,7 @@ namespace BullPen.Devices
             CreateBox("CrtPowerLed",    crt, new Vector3( 0.172f, 0.102f, 0.174f), new Vector3(0.010f, 0.010f, 0.004f), p.ButtonGreen);
 
             // Full sculpted KeycapBatch keyboard in front of CRT
-            var kbd = new Node3D { Name = "ConsoleKeyboard", Position = new Vector3(-0.02f, 0.742f, 0.235f) };
+            var kbd = new Node3D { Name = "ConsoleKeyboard", Position = new Vector3(-0.14f, 0.742f, 0.235f) };
             vis.AddChild(kbd);
             CreateBox("KbdCase",  kbd, new Vector3(0f, 0.020f, 0f),     new Vector3(0.455f, 0.036f, 0.178f), p.OffWhite);
             CreateBox("KbdSlope", kbd, new Vector3(0f, 0.036f, -0.005f),new Vector3(0.440f, 0.016f, 0.155f), p.PebbleGrey, new Vector3(8f, 0f, 0f));
@@ -3299,78 +3307,14 @@ namespace BullPen.Devices
             for (int c = 0; c < 6; c++)
                 CreateCyl($"KbdCoil_{c}", kbd, new Vector3(-0.12f, 0.018f, -0.105f - c * 0.014f), 0.009f, 0.009f, matRubber, new Vector3(90f, 0f, 0f));
 
-            // --- 5. RIGHT: HIGH-DETAIL TABLETOP GREENBAR SYSOUT PRINTER (x = +0.54m) ---
-            var prt = new Node3D { Name = "TabletopSysoutPrinter", Position = new Vector3(0.54f, 0.742f, 0.02f) };
-            vis.AddChild(prt);
-            foreach (float fx in new[] { -0.22f, 0.22f })
-                foreach (float fz in new[] { -0.17f, 0.17f })
-                    CreateCyl($"PrtFoot_{fx:0.0}_{fz:0.0}", prt, new Vector3(fx, 0.006f, fz), 0.015f, 0.012f, matRubber);
-
-            // Tiered IBM-style tabletop printer chassis + IBM blue front stripe
-            CreateBox("PrtLowerChassis", prt, new Vector3(0f, 0.068f, 0f),     new Vector3(0.52f, 0.115f, 0.40f), p.OffWhite);
-            CreateBox("PrtUpperDeckL",   prt, new Vector3(-0.225f, 0.150f, 0f),new Vector3(0.070f, 0.052f, 0.39f), p.OffWhite);
-            CreateBox("PrtUpperDeckR",   prt, new Vector3( 0.225f, 0.150f, 0f),new Vector3(0.070f, 0.052f, 0.39f), p.OffWhite);
-            CreateBox("PrtUpperFront",   prt, new Vector3(0f, 0.150f, 0.155f), new Vector3(0.385f, 0.052f, 0.085f), p.OffWhite);
-            CreateBox("PrtUpperRear",    prt, new Vector3(0f, 0.150f, -0.155f),new Vector3(0.385f, 0.052f, 0.085f), p.OffWhite);
-            CreateBox("PrtBlueFascia",   prt, new Vector3(0f, 0.160f, 0.201f), new Vector3(0.515f, 0.026f, 0.008f), matIbmBlue);
-            CreateBox("PrtCarriageWell", prt, new Vector3(0f, 0.128f, -0.01f), new Vector3(0.385f, 0.016f, 0.22f), p.MatteBlack);
-
-            // Platen roller, right-hand knurled advance knob, chrome paper-bail bar & steel carriage rail
-            CreateCyl("PrtPlatenRoller", prt, new Vector3(0f, 0.168f, -0.035f), 0.020f, 0.38f, matRubber, new Vector3(0f, 0f, 90f));
-            CreateCyl("PrtPlatenShaft",  prt, new Vector3(0.275f, 0.168f, -0.035f), 0.007f, 0.035f, matChrome, new Vector3(0f, 0f, 90f));
-            CreateCyl("PrtPlatenKnob",   prt, new Vector3(0.296f, 0.168f, -0.035f), 0.024f, 0.022f, p.Charcoal, new Vector3(0f, 0f, 90f));
-            CreateCyl("PrtGuideRail",    prt, new Vector3(0f, 0.148f,  0.048f), 0.007f, 0.385f, matChrome, new Vector3(0f, 0f, 90f));
-            CreateCyl("PrtPaperBail",    prt, new Vector3(0f, 0.194f, -0.020f), 0.004f, 0.375f, matChrome, new Vector3(0f, 0f, 90f));
-            // Left & right sprocket tractor units
-            foreach (float tx in new[] { -0.165f, 0.165f })
-                CreateBox($"PrtTractor_{tx:0.0}", prt, new Vector3(tx, 0.175f, -0.088f), new Vector3(0.032f, 0.042f, 0.055f), p.Charcoal);
-
-            // Animated ribbon-cartridge printhead sweeping along the steel guide rail
-            var head = new Node3D { Name = "DotMatrixPrintHead", Position = new Vector3(0f, 0.158f, 0.038f) };
-            prt.AddChild(head);
-            CreateBox("HeadCarriage", head, new Vector3(0f, 0f, 0f),     new Vector3(0.068f, 0.044f, 0.056f), p.Charcoal);
-            CreateBox("RibbonCart",   head, new Vector3(0f, 0.018f, 0.015f), new Vector3(0.095f, 0.018f, 0.036f), p.MatteBlack);
-            CreateBox("HeadFin",      head, new Vector3(0f, 0.010f, -0.022f),new Vector3(0.030f, 0.034f, 0.018f), matChrome);
-
-            // Hinged clear-acrylic acoustic dust cover with chrome side hinges
-            CreateBox("PrtCoverTop",    prt, new Vector3(0f, 0.222f,  0.052f), new Vector3(0.415f, 0.010f, 0.175f), p.ClearAcrylic, new Vector3(-16f, 0f, 0f));
-            CreateBox("PrtCoverFront",  prt, new Vector3(0f, 0.188f,  0.135f), new Vector3(0.415f, 0.038f, 0.008f), p.ClearAcrylic);
-            CreateCyl("PrtHingeL",      prt, new Vector3(-0.205f, 0.195f, -0.03f), 0.008f, 0.025f, matChrome, new Vector3(0f, 0f, 90f));
-            CreateCyl("PrtHingeR",      prt, new Vector3( 0.205f, 0.195f, -0.03f), 0.008f, 0.025f, matChrome, new Vector3(0f, 0f, 90f));
-
-            // Right-front 4-button membrane operator panel (READY / FF / LF / TOF)
-            CreateBox("PrtCtrlPanel", prt, new Vector3(0.225f, 0.178f, 0.115f), new Vector3(0.058f, 0.006f, 0.145f), p.Charcoal);
-            CreateBox("PrtBtnReady",  prt, new Vector3(0.225f, 0.183f, 0.068f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGreen);
-            CreateBox("PrtBtnFf",     prt, new Vector3(0.225f, 0.183f, 0.100f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonBlue);
-            CreateBox("PrtBtnLf",     prt, new Vector3(0.225f, 0.183f, 0.132f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGrey);
-            CreateBox("PrtBtnTof",    prt, new Vector3(0.225f, 0.183f, 0.164f), new Vector3(0.038f, 0.006f, 0.024f), p.ButtonGrey);
-            var prtBadge = new Label3D
-            {
-                Text = "SYSOUT PRINTER",
-                FontSize = 15,
-                PixelSize = 0.00036f,
-                Modulate = new Color(0.95f, 0.97f, 1.0f),
-                Position = new Vector3(-0.12f, 0.160f, 0.206f)
-            };
-            prt.AddChild(prtBadge);
-
-            // Rear chrome wire catch rack + animated rising greenbar fanfold SYSOUT stack
-            CreateCyl("WireArmL", prt, new Vector3(-0.20f, 0.075f, -0.28f), 0.004f, 0.22f, matChrome, new Vector3(90f, 0f, 0f));
-            CreateCyl("WireArmR", prt, new Vector3( 0.20f, 0.075f, -0.28f), 0.004f, 0.22f, matChrome, new Vector3(90f, 0f, 0f));
-            CreateCyl("WireBarB", prt, new Vector3( 0.00f, 0.075f, -0.38f), 0.004f, 0.40f, matChrome, new Vector3(0f, 0f, 90f));
-
-            var stack = new Node3D { Name = "GreenbarStack", Position = new Vector3(0f, 0.022f, -0.295f) };
-            prt.AddChild(stack);
-            CreateBox("PaperBase", stack, Vector3.Zero, new Vector3(0.36f, 0.034f, 0.21f), p.FanfoldPaper);
-            for (int b = 0; b < 3; b++)
-                CreateBox($"GreenStripe_{b}", stack, new Vector3(0f, 0.018f, -0.068f + b * 0.068f), new Vector3(0.355f, 0.002f, 0.026f), matGreenBar);
-
-            // Curved continuous greenbar sheet feeding out of platen onto rear stack
-            CreateBox("PaperFeedTop", prt, new Vector3(0f, 0.195f, -0.115f), new Vector3(0.35f, 0.115f, 0.005f), matPaper, new Vector3(52f, 0f, 0f));
-            CreateBox("PaperFeedMid", prt, new Vector3(0f, 0.110f, -0.215f), new Vector3(0.35f, 0.135f, 0.005f), matGreenBar, new Vector3(28f, 0f, 0f));
+            // --- 5. RIGHT: WIDE-CARRIAGE IBM PROPRINTER XL GREENBAR SYSOUT PRINTER (x = +0.62m) ---
+            // Reuses the full high-detail 132-column IBM Proprinter XL unit (with animated DotMatrixPrintHead & GreenbarStack)
+            var prtMount = new Node3D { Name = "TabletopProprinterXl", Position = new Vector3(0.62f, -0.020f, 0.02f) };
+            vis.AddChild(prtMount);
+            BuildProprinterXlUnit(prtMount, p);
 
             // --- 6. MATCHING OPERATOR SWIVEL CHAIR ---
-            BuildOperatorChair(vis, new Vector3(-0.02f, 0f, 0.66f), p.Charcoal, p.OffWhite);
+            BuildOperatorChair(vis, new Vector3(-0.14f, 0f, 0.66f), p.Charcoal, p.OffWhite);
         }
 
         private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)

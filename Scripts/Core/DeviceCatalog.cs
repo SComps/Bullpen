@@ -648,13 +648,13 @@ namespace BullPen.Core
                 DisplayName = "IBM NJE/RJE Communications Station",
                 ShortLabel = "NJE/RJE",
                 Category = DeviceCategory.CardEquipment,
-                WidthMeters = 1.72f,
-                DepthMeters = 0.86f,
+                WidthMeters = 2.10f,
+                DepthMeters = 0.88f,
                 HeightMeters = 1.24f,
-                TeleportStandOffMeters = 1.55f,
+                TeleportStandOffMeters = 1.65f,
                 MapColor = new Color(0.16f, 0.72f, 0.82f, 0.96f),
                 DefaultCuuPrefix = "NJE",
-                Description = "Remote Job Entry & NJE telecom operator desk with CRT console, IBM 3865 modem controller (live TX/RX/Carrier LEDs), desktop card hopper, and tabletop greenbar printer. Supports TCP/IP NJE (VMNET:175) & BSC 3780 RJE (Hercules 2703)."
+                Description = "Remote Job Entry & NJE telecom operator desk with live 80x24 CRT console, IBM 3865 modem controller (TX/RX/Carrier LEDs), desktop card hopper, and wide-carriage IBM Proprinter XL greenbar SYSOUT printer. Supports TCP/IP NJE (VMNET:175) & BSC 3780 RJE (Hercules 2703)."
             }
         };
 
