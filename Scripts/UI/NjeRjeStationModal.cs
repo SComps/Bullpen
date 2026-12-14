@@ -220,6 +220,10 @@ namespace BullPen.UI
             _submitBtn.Pressed += OnTransmitJclPressed;
             deckRow.AddChild(_submitBtn);
 
+            Font monoFont = ResourceLoader.Exists("res://Assets/Fonts/ibmplexmono.ttf")
+                ? ResourceLoader.Load<Font>("res://Assets/Fonts/ibmplexmono.ttf")
+                : null;
+
             _jclEdit = new TextEdit
             {
                 SizeFlagsVertical = SizeFlags.ExpandFill,
@@ -227,6 +231,8 @@ namespace BullPen.UI
                 PlaceholderText = "//BPJOB01  JOB (ACCT),'BULLPEN NJE',CLASS=A,MSGCLASS=A\n//STEP1    EXEC PGM=IEFBR14\n//",
                 Text = "//BPJOB01  JOB (ACCT),'BULLPEN NJE',CLASS=A,MSGCLASS=A\n//STEP1    EXEC PGM=IEFBR14\n//"
             };
+            if (monoFont != null) _jclEdit.AddThemeFontOverride("font", monoFont);
+            _jclEdit.AddThemeFontSizeOverride("font_size", 13);
             submitTab.AddChild(_jclEdit);
 
             // TAB 2: Received SYSOUT (Tabletop Greenbar Printer)
@@ -274,6 +280,8 @@ namespace BullPen.UI
                 SizeFlagsVertical = SizeFlags.ExpandFill,
                 PlaceholderText = "Received SYSOUT listings will appear here..."
             };
+            if (monoFont != null) _sysoutPreview.AddThemeFontOverride("font", monoFont);
+            _sysoutPreview.AddThemeFontSizeOverride("font_size", 12);
             _sysoutPreview.AddThemeColorOverride("font_color", new Color(0.84f, 0.96f, 0.86f));
             sysSplit.AddChild(_sysoutPreview);
 
@@ -288,6 +296,8 @@ namespace BullPen.UI
                 SizeFlagsVertical = SizeFlags.ExpandFill,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
+            if (monoFont != null) _consoleView.AddThemeFontOverride("font", monoFont);
+            _consoleView.AddThemeFontSizeOverride("font_size", 12);
             consoleTab.AddChild(_consoleView);
 
             var cmdRow = new HBoxContainer();

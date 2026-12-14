@@ -110,7 +110,7 @@ namespace BullPen.NjeRje
                 {
                     byte[] signoff = BuildTextFrame(EbcdicCodec.Encode("/*SIGNOFF"), isLast: true);
                     _stream.Write(signoff, 0, signoff.Length);
-                    _stream.Write(new byte[] { SYN, SYN, EOT, 0xFF }, 0, 4);
+                    _stream.Write(new byte[] { SYN, SYN, EOT }, 0, 3);
                 }
             }
             catch { }
@@ -171,9 +171,10 @@ namespace BullPen.NjeRje
             {
                 if (_stream == null) return false;
 
-                // 1. Line bid: SYN SYN ENQ
-                string bidAck = await SendAndWaitAckAsync(new byte[] { SYN, SYN, ENQ, 0xFF }, ct, 3000);
+                // 1. Line bid: SYN SYN ENQ (Hercules 2703 BSC — no 0xFF pad)
+                string bidAck = await SendAndWaitAckAsync(new byte[] { SYN, SYN, ENQ }, ct, 3000);
                 bool ackOk = bidAck == "ACK0" || bidAck == "ACK1";
+                Log($"[RJE-3780] Bid ENQ -> {bidAck}");
 
                 // 2. Pack cards into <= 512-byte 3780 blocks separated by IRS (0x1E)
                 var blocks = new List<byte[]>();
@@ -202,7 +203,7 @@ namespace BullPen.NjeRje
                 }
 
                 // 3. End of transmission: SYN SYN EOT
-                await WriteRawAsync(new byte[] { SYN, SYN, EOT, 0xFF }, ct);
+                await WriteRawAsync(new byte[] { SYN, SYN, EOT }, ct);
                 return ackOk;
             }
             catch (Exception ex)
@@ -243,7 +244,6 @@ namespace BullPen.NjeRje
             var frameBuf = new List<byte>(1024);
             bool inText = false;
             bool sawDle = false;
-            int bccRemaining = 0;
 
             try
             {
@@ -257,21 +257,6 @@ namespace BullPen.NjeRje
                     for (int i = 0; i < n; i++)
                     {
                         byte b = rxBuf[i];
-                        if (bccRemaining > 0)
-                        {
-                            bccRemaining--;
-                            if (bccRemaining == 0)
-                            {
-                                ProcessInbound3780TextBlock(frameBuf.ToArray());
-                                frameBuf.Clear();
-                                // Reply alternating ACK1 / ACK0
-                                _rxAckToggle = !_rxAckToggle;
-                                byte ack2 = _rxAckToggle ? ACK1_SECOND : ACK0_SECOND;
-                                _ = WriteRawAsync(new byte[] { SYN, SYN, DLE, ack2, 0xFF }, ct);
-                            }
-                            continue;
-                        }
-
                         if (!inText)
                         {
                             if (sawDle)
@@ -279,15 +264,16 @@ namespace BullPen.NjeRje
                                 sawDle = false;
                                 if (b == ACK0_SECOND) _pendingAck?.TrySetResult("ACK0");
                                 else if (b == ACK1_SECOND) _pendingAck?.TrySetResult("ACK1");
+                                else if (b == STX) { inText = true; frameBuf.Clear(); }
                                 continue;
                             }
                             if (b == DLE) { sawDle = true; continue; }
                             if (b == NAK) { _pendingAck?.TrySetResult("NAK"); continue; }
                             if (b == ENQ)
                             {
-                                // Host is bidding to send SYSOUT/messages -> reply ACK0
+                                // Host is bidding to send SYSOUT/messages -> reply ACK0 (no 0xFF pad for Hercules 2703)
                                 _rxAckToggle = false;
-                                _ = WriteRawAsync(new byte[] { SYN, SYN, DLE, ACK0_SECOND, 0xFF }, ct);
+                                await WriteRawAsync(new byte[] { SYN, SYN, DLE, ACK0_SECOND }, ct);
                                 continue;
                             }
                             if (b == EOT)
@@ -306,8 +292,13 @@ namespace BullPen.NjeRje
                         {
                             if (b == ETB || b == ETX)
                             {
+                                // Hercules 2703 commadpt.c sends NO 2-byte CRC-16 BCC on the TCP stream
                                 inText = false;
-                                bccRemaining = 2; // Skip 2-byte CRC-16 BCC
+                                ProcessInbound3780TextBlock(frameBuf.ToArray());
+                                frameBuf.Clear();
+                                _rxAckToggle = !_rxAckToggle;
+                                byte ack2 = _rxAckToggle ? ACK1_SECOND : ACK0_SECOND;
+                                await WriteRawAsync(new byte[] { SYN, SYN, DLE, ack2 }, ct);
                             }
                             else
                             {
@@ -351,23 +342,53 @@ namespace BullPen.NjeRje
         {
             if (_inLines == 0) return;
             int seq = Interlocked.Increment(ref _jobSeqCounter);
+            string rawText = _inSysout.ToString();
+            string jobName = $"RJE{seq:0000}";
+            string jobId = $"RMT{seq:0000}";
+            ExtractJes2JobInfo(rawText, ref jobName, ref jobId);
+
             var job = new NjeRjeSysoutJob
             {
                 SequenceNumber = seq,
                 Protocol = "RJE-3780",
-                JobName = $"RJE{seq:0000}",
-                JobId = $"RMT{seq:0000}",
+                JobName = jobName,
+                JobId = jobId,
                 OriginNode = RemoteId,
                 OriginUser = RemoteId,
                 SysoutClass = "A",
-                RawText = _inSysout.ToString(),
+                RawText = rawText,
                 LineCount = _inLines,
                 ReceivedAt = DateTime.Now
             };
             _inSysout.Clear();
             _inLines = 0;
-            Log($"[RJE-3780] Received SYSOUT ({job.LineCount} lines) on {RemoteId}.");
+            Log($"[RJE-3780] Received SYSOUT: {job.JobName} ({job.JobId}, {job.LineCount} lines) on {RemoteId}.");
             OnSysoutJobReceived?.Invoke(job);
+        }
+
+        private static void ExtractJes2JobInfo(string rawText, ref string jobName, ref string jobId)
+        {
+            if (string.IsNullOrEmpty(rawText)) return;
+            // Scan first ~60 lines for JES2 separator/header patterns like "JOB  18  HERC01A" or "****A  START  JOB  18  HERC01A"
+            string[] lines = rawText.Split('\n');
+            int limit = Math.Min(lines.Length, 80);
+            for (int i = 0; i < limit; i++)
+            {
+                string line = lines[i].Trim();
+                int idx = line.IndexOf("JOB ", StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    string[] parts = line.Substring(idx).Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 3 && int.TryParse(parts[1], out int jn))
+                    {
+                        jobId = $"JOB{jn:00000}";
+                        string cand = parts[2].Trim();
+                        if (cand.Length >= 1 && cand.Length <= 8 && char.IsLetter(cand[0]))
+                            jobName = cand.ToUpperInvariant();
+                        return;
+                    }
+                }
+            }
         }
 
         // =====================================================================
@@ -392,8 +413,9 @@ namespace BullPen.NjeRje
 
         public static byte[] BuildTextFrame(byte[] payload, bool isLast)
         {
+            // Hercules 2703 BSC (commadpt.c): SYN SYN STX <payload> ETB/ETX (no CRC-16 BCC or 0xFF pad)
             byte term = isLast ? ETX : ETB;
-            var frame = new byte[3 + payload.Length + 1 + 2 + 1];
+            var frame = new byte[3 + payload.Length + 1];
             int p = 0;
             frame[p++] = SYN;
             frame[p++] = SYN;
@@ -401,16 +423,15 @@ namespace BullPen.NjeRje
             Buffer.BlockCopy(payload, 0, frame, p, payload.Length);
             p += payload.Length;
             frame[p++] = term;
-            // CRC-16 computed over payload + ETB/ETX (excluding SYN and STX)
-            ushort crc = ComputeCrc16Bsc(frame, 3, payload.Length + 1);
-            frame[p++] = (byte)(crc & 0xFF);
-            frame[p++] = (byte)((crc >> 8) & 0xFF);
-            frame[p++] = 0xFF; // Pad
             return frame;
         }
 
         /// <summary>
-        /// Decodes an EBCDIC 3780 block with IGS (0x1D) space compression and IRS (0x1E) record delimiters.
+        /// Decodes an EBCDIC 3780 block with IGS (0x1D) space compression, IRS (0x1E) record delimiters,
+        /// and IBM 3780 ESC (0x27) printer carriage-control sequences:
+        ///   ESC '/' (0x61) = single space, ESC 'S' (0xE2) = double space, ESC 'T' (0xE3) = triple space,
+        ///   ESC 'A' (0xC1) = skip to channel 1 (form feed), ESC 'B'..'L' = skip to channel 2..12,
+        ///   ESC 'R' (0xD9) = suppress space.
         /// </summary>
         public static List<string> Decode3780CompressedBlock(byte[] payload)
         {
@@ -420,6 +441,29 @@ namespace BullPen.NjeRje
             while (i < payload.Length)
             {
                 byte b = payload[i++];
+                if (b == 0x27 && i < payload.Length) // ESC printer carriage control
+                {
+                    byte cc = payload[i++];
+                    char c = EbcdicCodec.ToAscii(cc);
+                    if (c == 'A') // Skip to Channel 1 -> Form Feed
+                    {
+                        if (sb.Length > 0) { lines.Add(sb.ToString().TrimEnd()); sb.Clear(); }
+                        sb.Append('\f');
+                    }
+                    else if (c == 'S') // Double space (1 extra blank line)
+                    {
+                        if (sb.Length > 0) { lines.Add(sb.ToString().TrimEnd()); sb.Clear(); }
+                        lines.Add("");
+                    }
+                    else if (c == 'T') // Triple space (2 extra blank lines)
+                    {
+                        if (sb.Length > 0) { lines.Add(sb.ToString().TrimEnd()); sb.Clear(); }
+                        lines.Add("");
+                        lines.Add("");
+                    }
+                    // '/' (single space), 'R' (suppress), 'B'..'L' (channels 2-12): consume cleanly without printing literal char
+                    continue;
+                }
                 if (b == IRS || b == 0x25 || b == 0x15)
                 {
                     lines.Add(sb.ToString().TrimEnd());

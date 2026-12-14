@@ -539,19 +539,34 @@ namespace BullPen.Devices
             }
         }
 
+        private static byte[] LoadFontBytes(string resPath)
+        {
+            try
+            {
+                if (ResourceLoader.Exists(resPath))
+                {
+                    var ff = ResourceLoader.Load<FontFile>(resPath);
+                    if (ff?.Data != null && ff.Data.Length > 128)
+                        return ff.Data;
+                }
+                if (Godot.FileAccess.FileExists(resPath))
+                {
+                    byte[] bytes = Godot.FileAccess.GetFileAsBytes(resPath);
+                    if (bytes != null && bytes.Length > 128)
+                        return bytes;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private static void EnsureFontLoaded()
         {
             if (_fontLoaded) return;
             _fontLoaded = true;
-            try
-            {
-                if (Godot.FileAccess.FileExists("res://Assets/Fonts/ibmplexmono.ttf"))
-                {
-                    byte[] bytes = Godot.FileAccess.GetFileAsBytes("res://Assets/Fonts/ibmplexmono.ttf");
-                    if (bytes != null && bytes.Length > 128) _plexMonoBytes = bytes;
-                }
-            }
-            catch { }
+            // Tabletop printer is an IBM Proprinter XL (dot-matrix): prefer DOTwriter.ttf, fallback to IBM Plex Mono
+            _plexMonoBytes = LoadFontBytes("res://Assets/Fonts/DOTwriter.ttf")
+                          ?? LoadFontBytes("res://Assets/Fonts/ibmplexmono.ttf");
         }
 
         public void Dispose()

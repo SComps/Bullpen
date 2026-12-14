@@ -636,7 +636,12 @@ namespace BullPen.Core
                 }
                 if (entry.ModelType == DeviceModelType.CardReader3505 || entry.ModelType == DeviceModelType.Keypunch029)
                     d.AutoConnect = false;
-                if (d.PrinterProtocol != "RawTcp" && d.PrinterProtocol != "Tn3270E")
+                if (entry.ModelType == DeviceModelType.NjeRjeStation)
+                {
+                    if (d.PrinterProtocol != "NjeTcp" && d.PrinterProtocol != "RjeBsc3780")
+                        d.PrinterProtocol = "NjeTcp";
+                }
+                else if (d.PrinterProtocol != "RawTcp" && d.PrinterProtocol != "Tn3270E")
                 {
                     d.PrinterProtocol = (entry.ModelType == DeviceModelType.Printer3287 || entry.ModelType == DeviceModelType.PrinterProprinterXl)
                         ? "Tn3270E"

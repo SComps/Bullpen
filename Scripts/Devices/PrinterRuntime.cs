@@ -596,26 +596,33 @@ namespace BullPen.Devices
             return generic;
         }
 
+        private static byte[] LoadFontBytes(string resPath)
+        {
+            try
+            {
+                if (ResourceLoader.Exists(resPath))
+                {
+                    var ff = ResourceLoader.Load<FontFile>(resPath);
+                    if (ff?.Data != null && ff.Data.Length > 128)
+                        return ff.Data;
+                }
+                if (Godot.FileAccess.FileExists(resPath))
+                {
+                    byte[] bytes = Godot.FileAccess.GetFileAsBytes(resPath);
+                    if (bytes != null && bytes.Length > 128)
+                        return bytes;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private static void EnsureFontLoaded()
         {
             if (_fontsLoaded) return;
             _fontsLoaded = true;
-            try
-            {
-                if (Godot.FileAccess.FileExists("res://Assets/Fonts/ibmplexmono.ttf"))
-                {
-                    byte[] bytes = Godot.FileAccess.GetFileAsBytes("res://Assets/Fonts/ibmplexmono.ttf");
-                    if (bytes != null && bytes.Length > 128)
-                        _plexMonoBytes = bytes;
-                }
-                if (Godot.FileAccess.FileExists("res://Assets/Fonts/DOTwriter.ttf"))
-                {
-                    byte[] bytes = Godot.FileAccess.GetFileAsBytes("res://Assets/Fonts/DOTwriter.ttf");
-                    if (bytes != null && bytes.Length > 128)
-                        _dotWriterBytes = bytes;
-                }
-            }
-            catch { }
+            _plexMonoBytes = LoadFontBytes("res://Assets/Fonts/ibmplexmono.ttf");
+            _dotWriterBytes = LoadFontBytes("res://Assets/Fonts/DOTwriter.ttf");
         }
 
         public void Tick(double delta)

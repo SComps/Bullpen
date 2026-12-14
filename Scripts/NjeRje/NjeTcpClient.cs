@@ -42,14 +42,13 @@ namespace BullPen.NjeRje
         private const byte RcbSysin1 = 0x98;    // SYSIN Stream 1 (low nibble 0x8 = SYSIN)
         private const byte RcbSysout1 = 0x99;   // SYSOUT Stream 1 (low nibble 0x9 = SYSOUT)
 
-        // Sub-Record Control Bytes (SRCB)
-        private const byte SrcbEof = 0x00;
+        // Sub-Record Control Bytes (SRCB) — [Z p.155] 10cc ss00: cc=00 none(0x80), 01 machine(0x90), 10 ASA(0xA0)
         private const byte SrcbJobHeader = 0xC0;
         private const byte SrcbDatasetHeader = 0xE0;
         private const byte SrcbJobTrailer = 0xD0;
         private const byte SrcbNormalData = 0x80;
-        private const byte SrcbAsaData = 0x90;
-        private const byte SrcbMachineData = 0xA0;
+        private const byte SrcbMachineData = 0x90;
+        private const byte SrcbAsaData = 0xA0;
 
         private TcpClient _tcp;
         private NetworkStream _stream;
@@ -153,10 +152,9 @@ namespace BullPen.NjeRje
                 else
                     Log("[NJE-TCP] No DLE ACK0 within 3.5s (direct TCPNJE mode); sending NCC 'I'...");
 
-                // 4. Send 41-byte NJE Initial Sign-On (NCC 'I') wrapped in a full TPB (DLE STX + BCB + FCS + NCCI + 0x00 + DLE ETB)
-                // BCB=0xA0 resets receiver's expected sequence to 0; next block after reset is 0x80 (seq 0) or use 0x80 directly.
+                // 4. Send 41-byte NJE Initial Sign-On (NCC 'I') wrapped in a TPB (DLE STX + BCB=0x80 + FCS + NCCI, no EOB/ETB for F0)
                 byte[] nccI = BuildNccSignOnRecord(LocalNode, password, _negotiatedBufSize, isResponse: false);
-                byte[] signOnTtb = WrapTpbInTtb(new List<byte[]> { nccI }, bcb: 0x80);
+                byte[] signOnTtb = WrapTpbInTtb(new List<byte[]> { nccI }, bcb: 0x80, appendEob: false);
                 _txBcbSeq = 1;
                 await SendRawAsync(signOnTtb, linked.Token);
 
@@ -190,9 +188,9 @@ namespace BullPen.NjeRje
             {
                 try
                 {
-                    // Send clean NJE Sign-Off (NCC 'B') TPB before closing socket
+                    // Send clean NJE Sign-Off (NCC 'B') TPB before closing socket (no EOB for F0)
                     byte[] signOffRec = new byte[] { RcbSignOn, 0xC2 }; // EBCDIC 'B'
-                    byte[] ttb = WrapTpbInTtb(new List<byte[]> { signOffRec }, bcb: 0x90);
+                    byte[] ttb = WrapTpbInTtb(new List<byte[]> { signOffRec }, bcb: 0x90, appendEob: false);
                     _stream.Write(ttb, 0, ttb.Length);
                     _stream.Flush();
                 }
@@ -256,12 +254,11 @@ namespace BullPen.NjeRje
             {
                 CancellationToken ct = _cts?.Token ?? CancellationToken.None;
 
-                // 1. Request to Initiate SYSIN Stream 1 (RCB=0x90, SRCB=0x98, SCB=0x00)
-                // Use BCB=0x90 (ignore BCB sequence) or normal BCB; 0x90 avoids any sequence drift after idle keepalives
+                // 1. Request to Initiate SYSIN Stream 1: 10 02 BCB 8F CF 90 98 00 00
                 _waitingPermStream = RcbSysin1;
                 _streamPermTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 byte[] reqInit = new byte[] { RcbReqInit, RcbSysin1, 0x00 };
-                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { reqInit }, bcb: 0x90), ct);
+                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { reqInit }, NextBcb()), ct);
                 Log($"[NJE-TCP] Requested SYSIN stream 1 (0x98) for {jobName}...");
 
                 var permWait = await Task.WhenAny(_streamPermTcs.Task, Task.Delay(2500, ct));
@@ -270,25 +267,34 @@ namespace BullPen.NjeRje
                 else
                     Log("[NJE-TCP] Proceeding with SYSIN transmission...");
 
-                // 2. Build SCB-encoded NJE job records (NJHG -> cards -> NJTG -> EOF)
-                var records = new List<byte[]>(cards.Count + 3);
-                records.Add(BuildJobHeaderRecord(jobName, jobNo, LocalNode, userId, target));
+                // 2. Send NJHG (Job Header) in its own separate TPB [Z p.147]
+                byte[] njhRec = BuildJobHeaderRecord(jobName, jobNo, LocalNode, userId, target);
+                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { njhRec }, NextBcb()), ct);
+
+                // 3. Send 80-column JCL cards (each prefixed with 1-byte LRECL=0x50 inside SCB!) packed into TPBs
+                var cardRecords = new List<byte[]>(cards.Count);
                 foreach (string card in cards)
                 {
-                    byte[] ebcdic80 = EbcdicCodec.EncodeFixed(card, 80, upper: false);
-                    byte[] scb = EncodeScb(ebcdic80);
+                    byte[] cardWithLen = new byte[81];
+                    cardWithLen[0] = 80; // 0x50 = 80-byte card LRECL prefix
+                    Buffer.BlockCopy(EbcdicCodec.EncodeFixed(card, 80, upper: false), 0, cardWithLen, 1, 80);
+                    byte[] scb = EncodeScb(cardWithLen);
                     var rec = new byte[2 + scb.Length];
                     rec[0] = RcbSysin1;
                     rec[1] = SrcbNormalData;
                     Buffer.BlockCopy(scb, 0, rec, 2, scb.Length);
-                    records.Add(rec);
+                    cardRecords.Add(rec);
                 }
-                records.Add(BuildJobTrailerRecord(cards.Count));
-                // Stream EOF record (RCB=0x98, SRCB=0x00, SCB=0x00)
-                records.Add(new byte[] { RcbSysin1, SrcbEof, 0x00 });
+                await SendRecordsInTpbsAsync(cardRecords, ct);
 
-                // 3. Send records packed into TPBs respecting negotiated buffer size
-                await SendRecordsInTpbsAsync(records, ct);
+                // 4. Send NJTG (Job Trailer) in its own separate TPB [Z p.147]
+                byte[] njtRec = BuildJobTrailerRecord(cards.Count);
+                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { njtRec }, NextBcb()), ct);
+
+                // 5. Send Stream EOF record (98 80 00) in its own TPB
+                byte[] eofRec = new byte[] { RcbSysin1, SrcbNormalData, 0x00 };
+                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { eofRec }, NextBcb()), ct);
+
                 Log($"[NJE-TCP] Submitted job {jobName} (#{jobNo}, {cards.Count} cards) -> {target}");
                 return true;
             }
@@ -311,27 +317,37 @@ namespace BullPen.NjeRje
             {
                 byte[] msgEbcdic = EbcdicCodec.Encode(commandText.Trim());
                 int msgLen = Math.Min(120, msgEbcdic.Length);
-                // Raw NMR payload (before SCB encoding):
-                // flags(0x80=cmd) + level(0x00) + type(0x00) + msgLen + destNode(8) + destQual(1) + origNode(8) + origUser(8) + msgBytes
-                var nmrBody = new byte[4 + 8 + 1 + 8 + 8 + msgLen];
+                // Exact 30-byte IBM NJE NMR header [Z p.129-139, verified against mvslovers/njord nmr.rs]:
+                // +0: flag (0xA0 = COMMAND | USERID)
+                // +1: level_prio (0x77)
+                // +2: typ (0x00)
+                // +3: ml (msgLen)
+                // +4..+11: to_node (8)
+                // +12: to_qual (0x00)
+                // +13..+20: out (8 = origin userid for commands, e.g. "OP")
+                // +21..+28: from_node (8 = LocalNode, e.g. "BPEN")
+                // +29: from_qual (0x00)
+                // +30..: msgBytes
+                var nmrBody = new byte[30 + msgLen];
                 int p = 0;
-                nmrBody[p++] = 0x80; // Command flag
-                nmrBody[p++] = 0x00;
-                nmrBody[p++] = 0x00;
+                nmrBody[p++] = 0xA0; // COMMAND (0x80) | USERID (0x20)
+                nmrBody[p++] = 0x77; // Level 7 / Prio 7
+                nmrBody[p++] = 0x00; // Type
                 nmrBody[p++] = (byte)msgLen;
                 Buffer.BlockCopy(EbcdicCodec.EncodeFixed(target, 8), 0, nmrBody, p, 8); p += 8;
-                nmrBody[p++] = 0x00;
+                nmrBody[p++] = 0x00; // to_qual
+                Buffer.BlockCopy(EbcdicCodec.EncodeFixed("OP", 8), 0, nmrBody, p, 8); p += 8;
                 Buffer.BlockCopy(EbcdicCodec.EncodeFixed(LocalNode, 8), 0, nmrBody, p, 8); p += 8;
-                Buffer.BlockCopy(EbcdicCodec.EncodeFixed("BULLPEN", 8), 0, nmrBody, p, 8); p += 8;
+                nmrBody[p++] = 0x00; // from_qual
                 Buffer.BlockCopy(msgEbcdic, 0, nmrBody, p, msgLen);
 
                 byte[] scb = EncodeScb(nmrBody);
                 var rec = new byte[2 + scb.Length];
                 rec[0] = RcbNmr;
-                rec[1] = 0x00;
+                rec[1] = 0x80; // NMR SRCB = 0x80 [Z p.153]
                 Buffer.BlockCopy(scb, 0, rec, 2, scb.Length);
 
-                byte[] ttb = WrapTpbInTtb(new List<byte[]> { rec }, bcb: 0x90);
+                byte[] ttb = WrapTpbInTtb(new List<byte[]> { rec }, NextBcb());
                 await SendRawAsync(ttb, _cts?.Token ?? CancellationToken.None);
                 Log($"[NJE-TCP] CMD -> {target}: {commandText.Trim()}");
                 return true;
@@ -473,7 +489,7 @@ namespace BullPen.NjeRje
                         {
                             Log($"[NJE-TCP] Received NCC 'I' from {RemoteNode}; sending NCC 'J' response...");
                             byte[] nccJ = BuildNccSignOnRecord(LocalNode, "", _negotiatedBufSize, isResponse: true);
-                            await SendRawAsync(WrapTpbInTtb(new List<byte[]> { nccJ }, NextBcb()), ct);
+                            await SendRawAsync(WrapTpbInTtb(new List<byte[]> { nccJ }, NextBcb(), appendEob: false), ct);
                             IsSignedOn = true;
                             _nccJTcs?.TrySetResult(true);
                             OnStateChanged?.Invoke(true, $"NJE Online ({LocalNode} <-> {RemoteNode})");
@@ -492,13 +508,12 @@ namespace BullPen.NjeRje
                     break;
                 }
 
-                // 2. Stream Control RCBs (0x90, 0xA0, 0xB0, 0xC0, 0xD0)
-                // In NJE BSC, these are 3 bytes: RCB, SRCB, 0x00 (or 2 bytes if at end of TPB)
+                // 2. Stream Control RCBs (0x90, 0xA0, 0xB0, 0xC0, 0xD0): 3 bytes RCB, SRCB, 0x00
                 if (rcb == RcbReqInit)
                 {
                     Log($"[NJE-TCP] Peer requested stream 0x{srcb:X2}; granting permission (0xA0).");
                     byte[] perm = new byte[] { RcbPermInit, srcb, 0x00 };
-                    await SendRawAsync(WrapTpbInTtb(new List<byte[]> { perm }, bcb: 0x90), ct);
+                    await SendRawAsync(WrapTpbInTtb(new List<byte[]> { perm }, NextBcb()), ct);
                     recPos += (recPos + 2 < end && buf[recPos + 2] == 0x00) ? 3 : 2;
                     continue;
                 }
@@ -517,16 +532,27 @@ namespace BullPen.NjeRje
                     continue;
                 }
 
-                // 3. Nodal Message Record (NMR, RCB=0x9A) — SCB encoded
+                // 3. Nodal Message Record (NMR, RCB=0x9A) — SCB encoded, 30-byte header
                 if (rcb == RcbNmr)
                 {
                     byte[] nmr = DecodeScb(buf, recPos + 2, end - (recPos + 2), out int consumed);
                     recPos += 2 + Math.Max(1, consumed);
-                    if (nmr.Length > 29)
+                    if (nmr.Length > 30)
                     {
-                        int msgLen = Math.Min(nmr[3], nmr.Length - 29);
-                        string fromNode = EbcdicCodec.Decode(nmr, 13, 8).Trim();
-                        string text = EbcdicCodec.Decode(nmr, 29, msgLen).TrimEnd();
+                        byte nmrFlag = nmr[0];
+                        byte nmrType = nmr[2];
+                        int msgOff = 30;
+                        bool isMsg = (nmrFlag & 0x80) == 0;
+                        // Skip optional 8-byte timestamp if NO_TIMESTAMP (0x04) is clear
+                        if (isMsg && (nmrType & 0x04) == 0 && nmr.Length >= msgOff + 8)
+                            msgOff += 8;
+                        // Skip optional 8-byte sending userid if USERID_IN_MSG (0x08) is set
+                        if (isMsg && (nmrType & 0x08) != 0 && nmr.Length >= msgOff + 8)
+                            msgOff += 8;
+                        int avail = nmr.Length - msgOff;
+                        string fromNode = EbcdicCodec.Decode(nmr, 21, 8).Trim();
+                        if (string.IsNullOrEmpty(fromNode)) fromNode = RemoteNode;
+                        string text = avail > 0 ? EbcdicCodec.Decode(nmr, msgOff, avail).TrimEnd() : "";
                         if (!string.IsNullOrEmpty(text))
                         {
                             string line = $"[{fromNode}] {text}";
@@ -547,10 +573,11 @@ namespace BullPen.NjeRje
 
                     if (!isSysout) continue;
 
-                    if (srcb == SrcbEof)
+                    // Empty SCB payload (e.g. 99 80 00) = End-of-Stream EOF!
+                    if (decoded.Length == 0 && (srcb == 0x00 || (srcb & 0xF0) == SrcbNormalData))
                     {
                         FlushInboundSysoutIfAny();
-                        byte[] ack = new byte[] { RcbAckComp, rcb };
+                        byte[] ack = new byte[] { RcbAckComp, rcb, 0x00 };
                         await SendRawAsync(WrapTpbInTtb(new List<byte[]> { ack }, NextBcb()), ct);
                         continue;
                     }
@@ -572,7 +599,7 @@ namespace BullPen.NjeRje
                     else if (srcbType == SrcbJobTrailer)
                     {
                         FlushInboundSysoutIfAny();
-                        byte[] ack = new byte[] { RcbAckComp, rcb };
+                        byte[] ack = new byte[] { RcbAckComp, rcb, 0x00 };
                         await SendRawAsync(WrapTpbInTtb(new List<byte[]> { ack }, NextBcb()), ct);
                     }
                     else if (srcbType == SrcbNormalData || srcbType == SrcbAsaData || srcbType == SrcbMachineData)
@@ -585,12 +612,20 @@ namespace BullPen.NjeRje
                         }
                         if (decoded.Length > 0)
                         {
-                            bool hasCc = srcbType == SrcbAsaData || srcbType == SrcbMachineData;
-                            int startIdx = (hasCc && decoded.Length > 1) ? 1 : 0;
-                            if (srcbType == SrcbAsaData && EbcdicCodec.ToAscii(decoded[0]) == '1' && _inSysoutLines > 0)
-                                _inSysout.Append('\f');
-                            else if (srcbType == SrcbMachineData && (decoded[0] == 0x89 || decoded[0] == 0x8B) && _inSysoutLines > 0)
-                                _inSysout.Append('\f');
+                            // First byte is 1-byte record length prefix (LRECL); carriage control (if any) is at decoded[1]
+                            int startIdx = decoded.Length > 1 ? 1 : 0;
+                            if (srcbType == SrcbAsaData && decoded.Length > 2)
+                            {
+                                if (EbcdicCodec.ToAscii(decoded[1]) == '1' && _inSysoutLines > 0)
+                                    _inSysout.Append('\f');
+                                startIdx = 2;
+                            }
+                            else if (srcbType == SrcbMachineData && decoded.Length > 2)
+                            {
+                                if ((decoded[1] == 0x89 || decoded[1] == 0x8B) && _inSysoutLines > 0)
+                                    _inSysout.Append('\f');
+                                startIdx = 2;
+                            }
                             string line = EbcdicCodec.Decode(decoded, startIdx, decoded.Length - startIdx).TrimEnd();
                             _inSysout.AppendLine(line);
                             _inSysoutLines++;
@@ -679,7 +714,7 @@ namespace BullPen.NjeRje
             {
                 if (chunk.Count > 0 && chunkBytes + rec.Length > maxTpbPayload)
                 {
-                    await SendRawAsync(WrapTpbInTtb(chunk, bcb: 0x90), ct);
+                    await SendRawAsync(WrapTpbInTtb(chunk, NextBcb()), ct);
                     chunk.Clear();
                     chunkBytes = 0;
                 }
@@ -687,7 +722,7 @@ namespace BullPen.NjeRje
                 chunkBytes += rec.Length;
             }
             if (chunk.Count > 0)
-                await SendRawAsync(WrapTpbInTtb(chunk, bcb: 0x90), ct);
+                await SendRawAsync(WrapTpbInTtb(chunk, NextBcb()), ct);
         }
 
         private async Task SendRawAsync(byte[] data, CancellationToken ct)
@@ -854,15 +889,16 @@ namespace BullPen.NjeRje
         }
 
         /// <summary>
-        /// Wraps one or more NJE logical records inside a Hercules TCPNJE TPB
-        /// (DLE STX + BCB + FCS[8F CF] + records + 0x00 EOB + DLE ETB) inside a TTB/TTR.
+        /// Wraps one or more NJE logical records inside a Hercules TCPNJE / CTC TPB
+        /// (DLE STX + BCB + FCS[8F CF] + records + optional 0x00 EOB, NO trailing DLE ETB) inside a TTB/TTR.
+        /// Verified against mvslovers/njord wire captures of NJE38 and RSCS.
         /// </summary>
-        public static byte[] WrapTpbInTtb(List<byte[]> records, byte bcb)
+        public static byte[] WrapTpbInTtb(List<byte[]> records, byte bcb, bool appendEob = true)
         {
             int dataLen = 0;
             foreach (var r in records) dataLen += r.Length;
-            int tpbLen = 5 + dataLen + 3; // DLE STX(2) + BCB(1) + FCS(2) + records + 0x00(1) + DLE ETB(2)
-            int total = 8 + 4 + tpbLen + 4; // TTB(8) + TTR(4) + TPB + EOB(4)
+            int tpbLen = 5 + dataLen + (appendEob ? 1 : 0); // DLE STX(2) + BCB(1) + FCS(2) + records + optional 0x00 EOB
+            int total = 8 + 4 + tpbLen + 4; // TTB(8) + TTR(4) + TPB + TTREOB(4)
             var ttb = new byte[total];
             ttb[2] = (byte)((total >> 8) & 0xFF);
             ttb[3] = (byte)(total & 0xFF);
@@ -881,9 +917,8 @@ namespace BullPen.NjeRje
                 Buffer.BlockCopy(r, 0, ttb, p, r.Length);
                 p += r.Length;
             }
-            ttb[p++] = 0x00;   // End-of-TPB null RCB
-            ttb[p++] = BscDle; // DLE ETB
-            ttb[p++] = BscEtb;
+            if (appendEob)
+                ttb[p++] = 0x00; // End-of-TPB null RCB (non-F0 buffers)
             return ttb;
         }
 

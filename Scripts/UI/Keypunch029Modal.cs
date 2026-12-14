@@ -387,24 +387,48 @@ namespace BullPen.UI
             AddStackBtn(stackHdr, "Edit Selected", () =>
             {
                 int sel = GetSelectedStackerIndex();
-                if (sel >= 0) _kp?.PullCardFromStackerToEdit(sel);
+                if (sel >= 0 && _kp != null)
+                {
+                    _kp.PullCardFromStackerToEdit(sel);
+                    _feedbackLabel.Text = $"Editing card #{sel + 1:0000} — press REL (Enter) to return it to slot #{sel + 1:0000}.";
+                    RefreshAll();
+                    _cardCanvas.GrabFocus();
+                }
             });
             AddStackBtn(stackHdr, "Move Up", () =>
             {
                 int sel = GetSelectedStackerIndex();
-                if (sel > 0) { _kp?.MoveStackerCard(sel, -1); RefreshAll(); _stackerList.Select(sel - 1); }
+                if (sel > 0 && _kp != null)
+                {
+                    _kp.MoveStackerCard(sel, -1);
+                    RefreshAll(preserveSelection: sel - 1);
+                }
             });
             AddStackBtn(stackHdr, "Move Down", () =>
             {
                 int sel = GetSelectedStackerIndex();
-                if (sel >= 0 && _kp != null && sel < _kp.StackerDeck.Count - 1) { _kp.MoveStackerCard(sel, 1); RefreshAll(); _stackerList.Select(sel + 1); }
+                if (sel >= 0 && _kp != null && sel < _kp.StackerDeck.Count - 1)
+                {
+                    _kp.MoveStackerCard(sel, 1);
+                    RefreshAll(preserveSelection: sel + 1);
+                }
             });
             AddStackBtn(stackHdr, "Delete Card", () =>
             {
                 int sel = GetSelectedStackerIndex();
-                if (sel >= 0) _kp?.DeleteStackerCard(sel);
+                if (sel >= 0 && _kp != null)
+                {
+                    _kp.DeleteStackerCard(sel);
+                    int nextSel = Math.Min(sel, _kp.StackerDeck.Count - 1);
+                    RefreshAll(preserveSelection: nextSel);
+                }
             });
-            AddStackBtn(stackHdr, "Clear Deck", () => _kp?.ClearDeck());
+            AddStackBtn(stackHdr, "Clear Deck", () =>
+            {
+                _kp?.ClearDeck();
+                RefreshAll();
+                _cardCanvas.GrabFocus();
+            });
 
             _stackerList = new ItemList
             {
@@ -503,14 +527,9 @@ namespace BullPen.UI
 
         private void AddStackBtn(HBoxContainer row, string label, Action onPress)
         {
-            var b = new Button { Text = label };
+            var b = new Button { Text = label, FocusMode = FocusModeEnum.None };
             b.AddThemeFontSizeOverride("font_size", 11);
-            b.Pressed += () =>
-            {
-                onPress?.Invoke();
-                RefreshAll();
-                _cardCanvas.GrabFocus();
-            };
+            b.Pressed += () => onPress?.Invoke();
             row.AddChild(b);
         }
 
@@ -563,10 +582,13 @@ namespace BullPen.UI
                 _savedDecksOpt.AddItem(f);
         }
 
-        private void RefreshAll()
+        private void RefreshAll(int preserveSelection = -1)
         {
             if (_kp == null) return;
             _lastSeenVersion = _kp.StateVersion;
+
+            if (preserveSelection < 0)
+                preserveSelection = GetSelectedStackerIndex();
 
             _syncingUi = true;
             _autoSkipDupChk.ButtonPressed = _kp.AutoSkipDupEnabled;
@@ -576,7 +598,8 @@ namespace BullPen.UI
             _progCardEdit.Text = _kp.GetProgramCardText();
             _syncingUi = false;
 
-            _statusLabel.Text = _kp.StatusText;
+            string editTag = _kp.EditingDeckIndex >= 0 ? $" • Editing #{_kp.EditingDeckIndex + 1:0000}" : "";
+            _statusLabel.Text = _kp.StatusText + editTag;
             _stackerCountLabel.Text = $"Output Stacker ({_kp.StackerDeck.Count} card(s) — double-click any card to pull back for editing)";
 
             _stackerList.Clear();
@@ -585,8 +608,11 @@ namespace BullPen.UI
                 string c = _kp.StackerDeck[i];
                 _stackerList.AddItem($"{i + 1:0000} | {c.TrimEnd()}");
             }
-            if (_stackerList.ItemCount > 0)
+            if (preserveSelection >= 0 && preserveSelection < _stackerList.ItemCount)
+            {
+                _stackerList.Select(preserveSelection);
                 _stackerList.EnsureCurrentIsVisible();
+            }
 
             _cardCanvas.QueueRedraw();
         }

@@ -34,6 +34,7 @@ namespace BullPen.Devices
 
         public int CurrentCol { get; private set; } // 0..79 (displayed as 01..80)
         public bool CardRegistered { get; private set; } = true;
+        public int EditingDeckIndex { get; private set; } = -1;
         public string ActiveProgramPreset { get; private set; } = "Free (Drum Off)";
         public string LastSavedPath { get; private set; } = "";
         public string StatusText { get; private set; } = "Ready — Col 01 • 0 cards in stacker";
@@ -168,7 +169,15 @@ namespace BullPen.Devices
             }
 
             string card = new string(_currentCard);
-            StackerDeck.Add(card);
+            if (EditingDeckIndex >= 0 && EditingDeckIndex <= StackerDeck.Count)
+            {
+                StackerDeck.Insert(EditingDeckIndex, card);
+                EditingDeckIndex = -1;
+            }
+            else
+            {
+                StackerDeck.Add(card);
+            }
             _previousCard = card;
 
             ClearBuffer(_currentCard);
@@ -185,6 +194,7 @@ namespace BullPen.Devices
             ClearBuffer(_currentCard);
             CurrentCol = 0;
             CardRegistered = true;
+            EditingDeckIndex = -1;
             Touch();
         }
 
@@ -303,7 +313,15 @@ namespace BullPen.Devices
             {
                 // Completed card via auto-action
                 string card = new string(_currentCard);
-                StackerDeck.Add(card);
+                if (EditingDeckIndex >= 0 && EditingDeckIndex <= StackerDeck.Count)
+                {
+                    StackerDeck.Insert(EditingDeckIndex, card);
+                    EditingDeckIndex = -1;
+                }
+                else
+                {
+                    StackerDeck.Add(card);
+                }
                 _previousCard = card;
                 ClearBuffer(_currentCard);
                 CurrentCol = 0;
@@ -402,8 +420,16 @@ namespace BullPen.Devices
         public void PullCardFromStackerToEdit(int index)
         {
             if (index < 0 || index >= StackerDeck.Count) return;
+            // If already editing another card, return it to its slot first so it isn't lost
+            if (EditingDeckIndex >= 0 && HasAnyNonSpace(_currentCard))
+            {
+                int restoreIdx = Math.Clamp(EditingDeckIndex, 0, StackerDeck.Count);
+                StackerDeck.Insert(restoreIdx, new string(_currentCard));
+                if (restoreIdx <= index) index++;
+            }
             string card = StackerDeck[index].PadRight(CardColumns).Substring(0, CardColumns);
             StackerDeck.RemoveAt(index);
+            EditingDeckIndex = index;
             for (int i = 0; i < CardColumns; i++) _currentCard[i] = card[i];
             CardRegistered = true;
             CurrentCol = 0;
@@ -414,6 +440,7 @@ namespace BullPen.Devices
         {
             if (index < 0 || index >= StackerDeck.Count) return;
             StackerDeck.RemoveAt(index);
+            if (EditingDeckIndex > index) EditingDeckIndex--;
             Touch();
         }
 
@@ -434,6 +461,7 @@ namespace BullPen.Devices
             _previousCard = new string(' ', CardColumns);
             CurrentCol = 0;
             CardRegistered = true;
+            EditingDeckIndex = -1;
             Touch();
         }
 
