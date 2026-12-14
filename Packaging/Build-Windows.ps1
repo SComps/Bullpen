@@ -122,6 +122,12 @@ if (-not (Test-Path (Join-Path $docsOutDir "README.txt"))) {
     [System.IO.File]::WriteAllText((Join-Path $docsOutDir "README.txt"), $docsReadme, [System.Text.UTF8Encoding]::new($false))
 }
 
+# Bundle bullpen_icon.ico alongside BullPen.exe for desktop shortcuts
+$icoSrc = Join-Path $ProjectRoot "Assets\Textures\bullpen_icon.ico"
+if (Test-Path $icoSrc) {
+    Copy-Item -Path $icoSrc -Destination (Join-Path $BuildDir "bullpen_icon.ico") -Force
+}
+
 # Write launch README inside build folder
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Windows x64

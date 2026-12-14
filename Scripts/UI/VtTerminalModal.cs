@@ -31,6 +31,7 @@ namespace BullPen.UI
         private Button _col80Btn;
         private Button _col132Btn;
         private OptionButton _phosphorOpt;
+        private OptionButton _fontStyleOpt;
         private CheckBox _localEchoChk;
         private CheckBox _crLfChk;
         private CheckBox _bsModeChk;
@@ -52,7 +53,10 @@ namespace BullPen.UI
         // Connected live CRT view
         private VBoxContainer _liveCrtView;
         private TextureRect _crtRect;
+        private HBoxContainer _vtKeyRow;
         private HBoxContainer _vt220ExtRow;
+        private HBoxContainer _dasherKeyRow;
+        private HBoxContainer _cheatRibbonRow;
         private Button _vt220ToggleBtn;
         private bool _syncingUi;
 
@@ -153,6 +157,21 @@ namespace BullPen.UI
                     _device.VtTerminal.CrtRenderer.Render(Session, true);
             };
             toolRow.AddChild(_phosphorOpt);
+
+            toolRow.AddChild(new Label { Text = "Font:" });
+            _fontStyleOpt = new OptionButton { CustomMinimumSize = new Vector2(114, 24) };
+            _fontStyleOpt.AddItem("IBM Plex Mono", (int)VtCrtFontStyle.IbmPlexMono);
+            _fontStyleOpt.AddItem("Dasher 5x7 CRT", (int)VtCrtFontStyle.Dasher5x7);
+            _fontStyleOpt.AddItem("Glass CRT", (int)VtCrtFontStyle.Glass3270);
+            _fontStyleOpt.AddItem("VT100 Retro", (int)VtCrtFontStyle.Vt100Retro);
+            _fontStyleOpt.ItemSelected += idx =>
+            {
+                if (_syncingUi || _device?.VtTerminal == null) return;
+                _device.VtTerminal.CrtRenderer.FontStyle = (VtCrtFontStyle)(int)_fontStyleOpt.GetItemId((int)idx);
+                if (Session != null && Session.IsConnected)
+                    _device.VtTerminal.CrtRenderer.Render(Session, true);
+            };
+            toolRow.AddChild(_fontStyleOpt);
 
             _localEchoChk = new CheckBox { Text = "Local Echo" };
             _localEchoChk.Toggled += on =>
@@ -341,23 +360,23 @@ namespace BullPen.UI
             crtFrame.AddChild(_crtRect);
 
             // Primary DEC key strip (VT100 + VT220)
-            var keyRow = new HBoxContainer();
-            keyRow.AddThemeConstantOverride("separation", 4);
-            parent.AddChild(keyRow);
+            _vtKeyRow = new HBoxContainer();
+            _vtKeyRow.AddThemeConstantOverride("separation", 4);
+            parent.AddChild(_vtKeyRow);
 
-            AddSeqButton(keyRow, "ESC", "\x1b");
-            AddSeqButton(keyRow, "TAB", "\t");
-            AddSeqButton(keyRow, "CTRL-C", "\x03");
-            AddSeqButton(keyRow, "CTRL-D", "\x04");
-            AddSeqButton(keyRow, "CTRL-Z", "\x1a");
-            AddSeqButton(keyRow, "CTRL-L", "\x0c");
-            keyRow.AddChild(new VSeparator());
-            AddSeqButton(keyRow, "PF1", "\x1bOP");
-            AddSeqButton(keyRow, "PF2", "\x1bOQ");
-            AddSeqButton(keyRow, "PF3", "\x1bOR");
-            AddSeqButton(keyRow, "PF4", "\x1bOS");
+            AddSeqButton(_vtKeyRow, "ESC", "\x1b");
+            AddSeqButton(_vtKeyRow, "TAB", "\t");
+            AddSeqButton(_vtKeyRow, "CTRL-C", "\x03");
+            AddSeqButton(_vtKeyRow, "CTRL-D", "\x04");
+            AddSeqButton(_vtKeyRow, "CTRL-Z", "\x1a");
+            AddSeqButton(_vtKeyRow, "CTRL-L", "\x0c");
+            _vtKeyRow.AddChild(new VSeparator());
+            AddSeqButton(_vtKeyRow, "PF1", "\x1bOP");
+            AddSeqButton(_vtKeyRow, "PF2", "\x1bOQ");
+            AddSeqButton(_vtKeyRow, "PF3", "\x1bOR");
+            AddSeqButton(_vtKeyRow, "PF4", "\x1bOS");
 
-            keyRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            _vtKeyRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
             _vt220ToggleBtn = new Button { Text = "VT220 Keys (F6-F20)", CustomMinimumSize = new Vector2(138, 24) };
             _vt220ToggleBtn.Pressed += () =>
@@ -365,7 +384,26 @@ namespace BullPen.UI
                 if (_vt220ExtRow != null)
                     _vt220ExtRow.Visible = !_vt220ExtRow.Visible;
             };
-            keyRow.AddChild(_vt220ToggleBtn);
+            _vtKeyRow.AddChild(_vt220ToggleBtn);
+
+            // Dedicated Data General Dasher D2 (6053) native single-byte / 0x1E key strip
+            _dasherKeyRow = new HBoxContainer { Visible = false };
+            _dasherKeyRow.AddThemeConstantOverride("separation", 4);
+            parent.AddChild(_dasherKeyRow);
+
+            AddSeqButton(_dasherKeyRow, "ESC", "\x1b");
+            AddSeqButton(_dasherKeyRow, "NEW LN", "\x0a");
+            AddSeqButton(_dasherKeyRow, "HOME", "\x08");
+            AddSeqButton(_dasherKeyRow, "ER PG", "\x0c");
+            AddSeqButton(_dasherKeyRow, "ER EOL", "\x0b");
+            _dasherKeyRow.AddChild(new VSeparator());
+            for (int f = 1; f <= 10; f++)
+                AddSeqButton(_dasherKeyRow, $"F{f}", "\x1e" + (char)('q' + f - 1));
+            _dasherKeyRow.AddChild(new VSeparator());
+            AddSeqButton(_dasherKeyRow, "C1", "\x1e\\");
+            AddSeqButton(_dasherKeyRow, "C2", "\x1e]");
+            AddSeqButton(_dasherKeyRow, "C3", "\x1e^");
+            AddSeqButton(_dasherKeyRow, "C4", "\x1e_");
 
             // Secondary VT220 LK201 key strip
             _vt220ExtRow = new HBoxContainer { Visible = false };
@@ -389,6 +427,67 @@ namespace BullPen.UI
             AddSeqButton(_vt220ExtRow, "Sel", "\x1b[4~");
             AddSeqButton(_vt220ExtRow, "Prev", "\x1b[5~");
             AddSeqButton(_vt220ExtRow, "Next", "\x1b[6~");
+
+            // Compact bottom keyboard cheat-sheet ribbon (mirrors 3D Focus ribbon)
+            _cheatRibbonRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            _cheatRibbonRow.AddThemeConstantOverride("separation", 6);
+            parent.AddChild(_cheatRibbonRow);
+        }
+
+        private void RebuildModalCheatRibbon(bool isDasher)
+        {
+            if (_cheatRibbonRow == null) return;
+            foreach (Node ch in _cheatRibbonRow.GetChildren()) ch.QueueFree();
+
+            (string Key, string Label, Color Accent)[] items = isDasher
+                ? new[]
+                {
+                    ("F1-F10", "0x1E q-z", new Color(0.28f, 0.88f, 0.96f)),
+                    ("Sh+F / Ctrl+F", "a-j / Q-Z", new Color(0.28f, 0.88f, 0.96f)),
+                    ("F11/F12", "C1 / C2", new Color(0.28f, 0.88f, 0.96f)),
+                    ("Home", "0x08", new Color(0.55f, 0.95f, 0.65f)),
+                    ("Arrows", "0x17-1A", new Color(0.55f, 0.95f, 0.65f)),
+                    ("End", "Erase EOL (0x0B)", new Color(1.0f, 0.80f, 0.36f)),
+                    ("PgUp", "Erase Pg (0x0C)", new Color(1.0f, 0.56f, 0.48f)),
+                    ("PgDn", "New Line (0x0A)", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Ctrl+[", "ESC", new Color(1.0f, 0.80f, 0.36f))
+                }
+                : new[]
+                {
+                    ("F1-F4", "PF1-PF4", new Color(0.42f, 0.86f, 1.0f)),
+                    ("F5-F12", "VT220 Fn", new Color(0.42f, 0.86f, 1.0f)),
+                    ("Ctrl+[", "ESC", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Ctrl+C", "Break", new Color(1.0f, 0.56f, 0.48f)),
+                    ("Ctrl+Z", "Suspend", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Arrows / Home / End", "Cursor", new Color(0.55f, 0.95f, 0.65f)),
+                    ("PgUp / PgDn", "Prev / Next", new Color(0.55f, 0.95f, 0.65f)),
+                    ("Ctrl+Sh+C/V", "Copy / Paste", new Color(0.78f, 0.84f, 0.90f))
+                };
+
+            foreach (var (key, label, accent) in items)
+            {
+                var pill = new PanelContainer();
+                pill.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+                {
+                    BgColor = new Color(0.08f, 0.11f, 0.16f, 0.90f),
+                    BorderColor = new Color(accent.R, accent.G, accent.B, 0.45f),
+                    BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
+                    CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3,
+                    ContentMarginLeft = 5, ContentMarginRight = 5, ContentMarginTop = 1, ContentMarginBottom = 1
+                });
+                var hb = new HBoxContainer();
+                hb.AddThemeConstantOverride("separation", 4);
+                pill.AddChild(hb);
+                var kLbl = new Label { Text = key };
+                kLbl.AddThemeFontSizeOverride("font_size", 10);
+                kLbl.AddThemeColorOverride("font_color", accent);
+                hb.AddChild(kLbl);
+                var aLbl = new Label { Text = label };
+                aLbl.AddThemeFontSizeOverride("font_size", 10);
+                aLbl.AddThemeColorOverride("font_color", new Color(0.84f, 0.88f, 0.93f));
+                hb.AddChild(aLbl);
+                _cheatRibbonRow.AddChild(pill);
+            }
         }
 
         private void AddSeqButton(HBoxContainer row, string label, string seq)
@@ -409,13 +508,23 @@ namespace BullPen.UI
             _portEdit.Text = (_device.Data.Port > 0 ? _device.Data.Port : 23).ToString();
 
             bool isVt220 = _device.CatalogEntry.ModelType == DeviceModelType.TerminalVt220;
+            bool isDasher = _device.CatalogEntry.ModelType == DeviceModelType.TerminalDasherD2;
+            if (_vtKeyRow != null) _vtKeyRow.Visible = !isDasher;
+            if (_dasherKeyRow != null) _dasherKeyRow.Visible = isDasher;
             _vt220ToggleBtn.Visible = isVt220;
             if (!isVt220) _vt220ExtRow.Visible = false;
+            if (_col132Btn != null) _col132Btn.Visible = !isDasher;
+            RebuildModalCheatRibbon(isDasher);
 
             int pId = (int)_device.VtTerminal.CrtRenderer.Phosphor;
             for (int i = 0; i < _phosphorOpt.ItemCount; i++)
             {
                 if (_phosphorOpt.GetItemId(i) == pId) { _phosphorOpt.Select(i); break; }
+            }
+            int fId = (int)_device.VtTerminal.CrtRenderer.FontStyle;
+            for (int i = 0; i < _fontStyleOpt.ItemCount; i++)
+            {
+                if (_fontStyleOpt.GetItemId(i) == fId) { _fontStyleOpt.Select(i); break; }
             }
 
             _localEchoChk.ButtonPressed = Session.LocalEcho;
@@ -621,6 +730,9 @@ namespace BullPen.UI
                 }
             }
 
+            if (session.IsDasherD2)
+                return HandleDasherD2KeyEvent(session, key);
+
             string arrowPrefix = session.AppCursorKeys ? "\x1bO" : "\x1b[";
             switch (key.Keycode)
             {
@@ -676,6 +788,84 @@ namespace BullPen.UI
                 case Key.F10: session.SendText("\x1b[21~"); return true;
                 case Key.F11: session.SendText("\x1b[23~"); return true;
                 case Key.F12: session.SendText("\x1b[24~"); return true;
+            }
+
+            if (!key.CtrlPressed && !key.AltPressed && key.Unicode >= 32 && key.Unicode <= 126)
+            {
+                session.SendText(((char)key.Unicode).ToString());
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Translates Godot keyboard events into authentic Data General Dasher D2 (Model 6053)
+        /// single-byte control codes and 0x1E-prefixed function key sequences.
+        /// </summary>
+        private static bool HandleDasherD2KeyEvent(VtSession session, InputEventKey key)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Enter:
+                case Key.KpEnter:
+                    session.SendEnter();
+                    return true;
+                case Key.Backspace:
+                    session.SendBackspace();
+                    return true;
+                case Key.Tab:
+                    session.SendRaw(new byte[] { 0x09 });
+                    return true;
+                case Key.Home:
+                    session.SendRaw(new byte[] { 0x08 }); // Dasher D2 HOME
+                    return true;
+                case Key.Up:
+                    session.SendRaw(new byte[] { 0x17 }); // Dasher D2 Cursor Up
+                    return true;
+                case Key.Down:
+                    session.SendRaw(new byte[] { 0x1A }); // Dasher D2 Cursor Down
+                    return true;
+                case Key.Right:
+                    session.SendRaw(new byte[] { 0x18 }); // Dasher D2 Cursor Right
+                    return true;
+                case Key.Left:
+                    session.SendRaw(new byte[] { 0x19 }); // Dasher D2 Cursor Left
+                    return true;
+                case Key.End:
+                    session.SendRaw(new byte[] { 0x0B }); // Dasher D2 Erase EOL
+                    return true;
+                case Key.Pageup:
+                    session.SendRaw(new byte[] { 0x0C }); // Dasher D2 Erase Page
+                    return true;
+                case Key.Pagedown:
+                    session.SendRaw(new byte[] { 0x0A }); // Dasher D2 New Line
+                    return true;
+                case Key.Delete:
+                    session.SendRaw(new byte[] { 0x7F }); // DEL
+                    return true;
+                case Key.F1:
+                case Key.F2:
+                case Key.F3:
+                case Key.F4:
+                case Key.F5:
+                case Key.F6:
+                case Key.F7:
+                case Key.F8:
+                case Key.F9:
+                case Key.F10:
+                {
+                    int idx = (int)(key.Keycode - Key.F1);
+                    char baseCh = key.CtrlPressed ? 'Q' : (key.ShiftPressed ? 'a' : 'q');
+                    session.SendRaw(new byte[] { 0x1E, (byte)(baseCh + idx) });
+                    return true;
+                }
+                case Key.F11:
+                    session.SendRaw(new byte[] { 0x1E, (byte)'\\' }); // C1
+                    return true;
+                case Key.F12:
+                    session.SendRaw(new byte[] { 0x1E, (byte)']' });  // C2
+                    return true;
             }
 
             if (!key.CtrlPressed && !key.AltPressed && key.Unicode >= 32 && key.Unicode <= 126)

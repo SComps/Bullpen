@@ -13,6 +13,14 @@ namespace BullPen.Vt
         AnsiColor
     }
 
+    public enum VtCrtFontStyle
+    {
+        IbmPlexMono,
+        Glass3270,
+        Vt100Retro,
+        Dasher5x7
+    }
+
     /// <summary>
     /// Hi-DPI CRT texture renderer for DEC VT100 and VT220 terminals (80-col & 132-col).
     /// Supports P4 White, P31 Green, P3 Amber, and ANSI Color modes, DEC line-drawing
@@ -26,6 +34,7 @@ namespace BullPen.Vt
 
         public ImageTexture Texture { get; private set; }
         public VtPhosphorMode Phosphor { get; set; } = VtPhosphorMode.WhiteP4;
+        public VtCrtFontStyle FontStyle { get; set; } = VtCrtFontStyle.IbmPlexMono;
 
         private int _rows = 24;
         private int _cols = 80;
@@ -49,7 +58,9 @@ namespace BullPen.Vt
             public Rgb32(byte r, byte g, byte b) { R = r; G = g; B = b; }
         }
 
-        private static readonly Rgb32 BgDark = new Rgb32(7, 10, 9);
+        private Rgb32 GetBgDark() => Phosphor == VtPhosphorMode.WhiteP4
+            ? new Rgb32(10, 17, 26)  // Classic cool blue-tinted P4 CRT glass
+            : new Rgb32(7, 10, 9);
 
         public VtCrtTextureRenderer(VtPhosphorMode phosphor)
         {
@@ -72,7 +83,7 @@ namespace BullPen.Vt
             _texW = _cols * _cellW;
             _texH = _rows * CellH;
             _rgba = new byte[_texW * _texH * 4];
-            ClearBuffer(BgDark);
+            ClearBuffer(GetBgDark());
 
             _image = Image.CreateFromData(_texW, _texH, false, Image.Format.Rgba8, _rgba);
             Texture = ImageTexture.CreateFromImage(_image);
@@ -108,9 +119,10 @@ namespace BullPen.Vt
             session.SnapshotLineAttrs(ref _lineAttrs);
             EnsureDimensions(rows, cols);
 
-            var glyphs = GetGlyphSet(_cellW);
+            var glyphs = GetGlyphSet(_cellW, FontStyle);
             Rgb32 defFg = GetDefaultPhosphor(bold: false, dim: false);
-            Rgb32 baseBg = revScreen ? defFg : BgDark;
+            Rgb32 darkBg = GetBgDark();
+            Rgb32 baseBg = revScreen ? defFg : darkBg;
             ClearBuffer(baseBg);
 
             for (int r = 0; r < rows; r++)
@@ -131,7 +143,7 @@ namespace BullPen.Vt
                     bool rev = ((cell.Attr & VtSession.AttrReverse) != 0) ^ revScreen;
 
                     Rgb32 fg = ResolveFg(cell.FgColor, bold, dim);
-                    Rgb32 bg = cell.BgColor > 0 && Phosphor == VtPhosphorMode.AnsiColor ? AnsiColor(cell.BgColor, false) : BgDark;
+                    Rgb32 bg = cell.BgColor > 0 && Phosphor == VtPhosphorMode.AnsiColor ? AnsiColor(cell.BgColor, false) : darkBg;
 
                     if (rev)
                     {
@@ -192,7 +204,7 @@ namespace BullPen.Vt
                 VtPhosphorMode.GreenP31 => new Rgb32(62, 238, 108),
                 VtPhosphorMode.AmberP3 => new Rgb32(246, 176, 44),
                 VtPhosphorMode.AnsiColor => new Rgb32(226, 232, 238),
-                _ => new Rgb32(212, 228, 236) // Classic VT100 P4 cool white-blue phosphor
+                _ => new Rgb32(142, 206, 255) // Rich P4 cool icy-blue CRT phosphor (survives ACES tonemapping)
             };
             return new Rgb32(
                 (byte)Math.Clamp((int)(b.R * m), 0, 255),
@@ -247,8 +259,17 @@ namespace BullPen.Vt
         /// </summary>
         private void ApplyCrtBloom()
         {
-            const float Strength = 0.20f;
-            const int W0 = 1, W1 = 3, W2 = 5;
+            // Phosphor-tinted 7-tap separable Gaussian-like bloom for authentic CRT phosphor halo
+            float strength = Phosphor == VtPhosphorMode.WhiteP4 ? 0.46f : 0.30f;
+            float tintR = 1.0f, tintG = 1.0f, tintB = 1.0f;
+            switch (Phosphor)
+            {
+                case VtPhosphorMode.WhiteP4:   tintR = 0.28f; tintG = 0.72f; tintB = 1.00f; break;
+                case VtPhosphorMode.GreenP31:  tintR = 0.24f; tintG = 1.00f; tintB = 0.45f; break;
+                case VtPhosphorMode.AmberP3:   tintR = 1.00f; tintG = 0.68f; tintB = 0.16f; break;
+                case VtPhosphorMode.AnsiColor: tintR = 0.82f; tintG = 0.90f; tintB = 1.00f; break;
+            }
+            const int W0 = 1, W1 = 3, W2 = 6, W3 = 8; // sum = 28
 
             int w = _texW;
             int h = _texH;
@@ -263,55 +284,62 @@ namespace BullPen.Vt
             var hBlur = _bloomH;
             var bloom = _bloomOut;
 
-            // Extract max(R,G,B) brightness
+            // Extract max(R,G,B) brightness above dark background floor
             for (int i = 0; i < pixels; i++)
             {
                 int o = i * 4;
                 byte m = _rgba[o] > _rgba[o + 1] ? _rgba[o] : _rgba[o + 1];
                 if (_rgba[o + 2] > m) m = _rgba[o + 2];
-                bright[i] = m;
+                bright[i] = m > 28 ? (byte)(m - 28) : (byte)0;
             }
 
-            // Horizontal pass (row-major)
+            // Horizontal 7-tap pass
             for (int y = 0; y < h; y++)
             {
                 int row = y * w;
                 for (int x = 0; x < w; x++)
                 {
-                    int b0 = bright[row + Math.Max(x - 2, 0)];
-                    int b1 = bright[row + Math.Max(x - 1, 0)];
-                    int b2 = bright[row + x];
-                    int b3 = bright[row + Math.Min(x + 1, w - 1)];
-                    int b4 = bright[row + Math.Min(x + 2, w - 1)];
-                    hBlur[row + x] = (byte)((b0 * W0 + b1 * W1 + b2 * W2 + b3 * W1 + b4 * W0) / 13);
+                    int b0 = bright[row + Math.Max(x - 3, 0)];
+                    int b1 = bright[row + Math.Max(x - 2, 0)];
+                    int b2 = bright[row + Math.Max(x - 1, 0)];
+                    int b3 = bright[row + x];
+                    int b4 = bright[row + Math.Min(x + 1, w - 1)];
+                    int b5 = bright[row + Math.Min(x + 2, w - 1)];
+                    int b6 = bright[row + Math.Min(x + 3, w - 1)];
+                    hBlur[row + x] = (byte)((b0 * W0 + b1 * W1 + b2 * W2 + b3 * W3 + b4 * W2 + b5 * W1 + b6 * W0) / 28);
                 }
             }
 
-            // Vertical pass (row-major for L1 cache locality)
+            // Vertical 7-tap pass
             for (int y = 0; y < h; y++)
             {
-                int r0 = Math.Max(y - 2, 0) * w;
-                int r1 = Math.Max(y - 1, 0) * w;
-                int r2 = y * w;
-                int r3 = Math.Min(y + 1, h - 1) * w;
-                int r4 = Math.Min(y + 2, h - 1) * w;
+                int r0 = Math.Max(y - 3, 0) * w;
+                int r1 = Math.Max(y - 2, 0) * w;
+                int r2 = Math.Max(y - 1, 0) * w;
+                int r3 = y * w;
+                int r4 = Math.Min(y + 1, h - 1) * w;
+                int r5 = Math.Min(y + 2, h - 1) * w;
+                int r6 = Math.Min(y + 3, h - 1) * w;
                 for (int x = 0; x < w; x++)
                 {
-                    int v = (hBlur[r0 + x] * W0 + hBlur[r1 + x] * W1 + hBlur[r2 + x] * W2 +
-                             hBlur[r3 + x] * W1 + hBlur[r4 + x] * W0) / 13;
-                    bloom[r2 + x] = (byte)v;
+                    int v = (hBlur[r0 + x] * W0 + hBlur[r1 + x] * W1 + hBlur[r2 + x] * W2 + hBlur[r3 + x] * W3 +
+                             hBlur[r4 + x] * W2 + hBlur[r5 + x] * W1 + hBlur[r6 + x] * W0) / 28;
+                    bloom[r3 + x] = (byte)v;
                 }
             }
 
-            // Additive blend
+            // Phosphor-tinted additive blend
             for (int i = 0; i < pixels; i++)
             {
-                int b = (int)(bloom[i] * Strength);
+                int b = bloom[i];
                 if (b == 0) continue;
                 int o = i * 4;
-                _rgba[o]     = (byte)Math.Min(_rgba[o]     + b, 255);
-                _rgba[o + 1] = (byte)Math.Min(_rgba[o + 1] + b, 255);
-                _rgba[o + 2] = (byte)Math.Min(_rgba[o + 2] + b, 255);
+                int addR = (int)(b * strength * tintR);
+                int addG = (int)(b * strength * tintG);
+                int addB = (int)(b * strength * tintB);
+                _rgba[o]     = (byte)Math.Min(_rgba[o]     + addR, 255);
+                _rgba[o + 1] = (byte)Math.Min(_rgba[o + 1] + addG, 255);
+                _rgba[o + 2] = (byte)Math.Min(_rgba[o + 2] + addB, 255);
             }
         }
 
@@ -451,20 +479,32 @@ namespace BullPen.Vt
             }
         }
 
-        private static Dictionary<char, byte[]> GetGlyphSet(int cellW)
+        private static Dictionary<char, byte[]> GetGlyphSet(int cellW, VtCrtFontStyle style)
         {
-            if (_glyphCache.TryGetValue(cellW, out var cached)) return cached;
+            int cacheKey = cellW * 16 + (int)style;
+            if (_glyphCache.TryGetValue(cacheKey, out var cached)) return cached;
             var dict = new Dictionary<char, byte[]>(128);
-            _glyphCache[cellW] = dict;
+            _glyphCache[cacheKey] = dict;
+
+            if (style == VtCrtFontStyle.Dasher5x7)
+            {
+                BakeDasher5x7Glyphs(dict, cellW);
+                return dict;
+            }
 
             try
             {
-                // Use a single complete, high-quality vector monospace font (IBM Plex Mono, fallback 3270)
-                // and scale it cleanly for both 80-column (4:3) and 132-column (compressed) line widths.
-                // This avoids both overly wide 80-col glyphs and missing/dropped glyphs in 132-col bitmap fonts.
-                string fontPath = ResourceLoader.Exists("res://Assets/Fonts/ibmplexmono.ttf")
-                    ? "res://Assets/Fonts/ibmplexmono.ttf"
-                    : "res://Assets/Fonts/3270-Medium.ttf";
+                string preferred = style switch
+                {
+                    VtCrtFontStyle.Glass3270  => "res://Assets/Fonts/3270-Medium.ttf",
+                    VtCrtFontStyle.Vt100Retro => "res://Assets/Fonts/VT100-80col.ttf",
+                    _                         => "res://Assets/Fonts/ibmplexmono.ttf"
+                };
+                string fontPath = ResourceLoader.Exists(preferred)
+                    ? preferred
+                    : (ResourceLoader.Exists("res://Assets/Fonts/ibmplexmono.ttf")
+                        ? "res://Assets/Fonts/ibmplexmono.ttf"
+                        : "res://Assets/Fonts/3270-Medium.ttf");
                 if (!ResourceLoader.Exists(fontPath)) return dict;
                 var fontFile = ResourceLoader.Load<FontFile>(fontPath);
                 var rids = fontFile?.GetRids();
@@ -562,6 +602,161 @@ namespace BullPen.Vt
             }
             catch { }
             return dict;
+        }
+
+        /// <summary>
+        /// Authentic 1977 Data General Dasher D2 (Model 6053) 5x7 dot-matrix CRT character ROM
+        /// baked as smooth glowing elliptical phosphor dots (with slashed '0' and subtle
+        /// horizontal beam-smear between adjacent lit dots, matching a real 6053 CRT).
+        /// </summary>
+        private static void BakeDasher5x7Glyphs(Dictionary<char, byte[]> dict, int cellW)
+        {
+            // 5-bit wide x 7-row tall character ROM for ASCII 33 ('!') through 126 ('~')
+            byte[][] rom =
+            {
+                new byte[]{0x04,0x04,0x04,0x04,0x04,0x00,0x04}, // !
+                new byte[]{0x0A,0x0A,0x0A,0x00,0x00,0x00,0x00}, // "
+                new byte[]{0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A}, // #
+                new byte[]{0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, // $
+                new byte[]{0x18,0x19,0x02,0x04,0x08,0x13,0x03}, // %
+                new byte[]{0x0C,0x12,0x14,0x08,0x15,0x12,0x0D}, // &
+                new byte[]{0x06,0x04,0x08,0x00,0x00,0x00,0x00}, // '
+                new byte[]{0x02,0x04,0x08,0x08,0x08,0x04,0x02}, // (
+                new byte[]{0x08,0x04,0x02,0x02,0x02,0x04,0x08}, // )
+                new byte[]{0x00,0x04,0x15,0x0E,0x15,0x04,0x00}, // *
+                new byte[]{0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, // +
+                new byte[]{0x00,0x00,0x00,0x00,0x06,0x04,0x08}, // ,
+                new byte[]{0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, // -
+                new byte[]{0x00,0x00,0x00,0x00,0x00,0x06,0x06}, // .
+                new byte[]{0x00,0x01,0x02,0x04,0x08,0x10,0x00}, // /
+                new byte[]{0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, // 0 (slashed zero)
+                new byte[]{0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, // 1
+                new byte[]{0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, // 2
+                new byte[]{0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}, // 3
+                new byte[]{0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, // 4
+                new byte[]{0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, // 5
+                new byte[]{0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, // 6
+                new byte[]{0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, // 7
+                new byte[]{0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, // 8
+                new byte[]{0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, // 9
+                new byte[]{0x00,0x06,0x06,0x00,0x06,0x06,0x00}, // :
+                new byte[]{0x00,0x06,0x06,0x00,0x06,0x04,0x08}, // ;
+                new byte[]{0x02,0x04,0x08,0x10,0x08,0x04,0x02}, // <
+                new byte[]{0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, // =
+                new byte[]{0x08,0x04,0x02,0x01,0x02,0x04,0x08}, // >
+                new byte[]{0x0E,0x11,0x01,0x02,0x04,0x00,0x04}, // ?
+                new byte[]{0x0E,0x11,0x17,0x15,0x17,0x10,0x0E}, // @
+                new byte[]{0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, // A
+                new byte[]{0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, // B
+                new byte[]{0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, // C
+                new byte[]{0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}, // D
+                new byte[]{0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, // E
+                new byte[]{0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, // F
+                new byte[]{0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, // G
+                new byte[]{0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, // H
+                new byte[]{0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, // I
+                new byte[]{0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, // J
+                new byte[]{0x11,0x12,0x14,0x18,0x14,0x12,0x11}, // K
+                new byte[]{0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, // L
+                new byte[]{0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, // M
+                new byte[]{0x11,0x11,0x19,0x15,0x13,0x11,0x11}, // N
+                new byte[]{0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, // O
+                new byte[]{0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, // P
+                new byte[]{0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, // Q
+                new byte[]{0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, // R
+                new byte[]{0x0E,0x11,0x10,0x0E,0x01,0x11,0x0E}, // S
+                new byte[]{0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, // T
+                new byte[]{0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, // U
+                new byte[]{0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, // V
+                new byte[]{0x11,0x11,0x11,0x15,0x15,0x1B,0x11}, // W
+                new byte[]{0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, // X
+                new byte[]{0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, // Y
+                new byte[]{0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, // Z
+                new byte[]{0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, // [
+                new byte[]{0x00,0x10,0x08,0x04,0x02,0x01,0x00}, // \
+                new byte[]{0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, // ]
+                new byte[]{0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, // ^
+                new byte[]{0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, // _
+                new byte[]{0x08,0x04,0x02,0x00,0x00,0x00,0x00}, // `
+                new byte[]{0x00,0x00,0x0E,0x01,0x0F,0x11,0x0F}, // a
+                new byte[]{0x10,0x10,0x1E,0x11,0x11,0x11,0x1E}, // b
+                new byte[]{0x00,0x00,0x0E,0x10,0x10,0x11,0x0E}, // c
+                new byte[]{0x01,0x01,0x0F,0x11,0x11,0x11,0x0F}, // d
+                new byte[]{0x00,0x00,0x0E,0x11,0x1F,0x10,0x0E}, // e
+                new byte[]{0x06,0x08,0x08,0x1C,0x08,0x08,0x08}, // f
+                new byte[]{0x00,0x00,0x0F,0x11,0x0F,0x01,0x0E}, // g
+                new byte[]{0x10,0x10,0x1E,0x11,0x11,0x11,0x11}, // h
+                new byte[]{0x04,0x00,0x0C,0x04,0x04,0x04,0x0E}, // i
+                new byte[]{0x02,0x00,0x06,0x02,0x02,0x12,0x0C}, // j
+                new byte[]{0x10,0x10,0x12,0x14,0x18,0x14,0x12}, // k
+                new byte[]{0x0C,0x04,0x04,0x04,0x04,0x04,0x0E}, // l
+                new byte[]{0x00,0x00,0x1A,0x15,0x15,0x15,0x15}, // m
+                new byte[]{0x00,0x00,0x1E,0x11,0x11,0x11,0x11}, // n
+                new byte[]{0x00,0x00,0x0E,0x11,0x11,0x11,0x0E}, // o
+                new byte[]{0x00,0x00,0x1E,0x11,0x1E,0x10,0x10}, // p
+                new byte[]{0x00,0x00,0x0F,0x11,0x0F,0x01,0x01}, // q
+                new byte[]{0x00,0x00,0x16,0x19,0x10,0x10,0x10}, // r
+                new byte[]{0x00,0x00,0x0E,0x10,0x0E,0x01,0x1E}, // s
+                new byte[]{0x08,0x08,0x1C,0x08,0x08,0x09,0x06}, // t
+                new byte[]{0x00,0x00,0x11,0x11,0x11,0x13,0x0D}, // u
+                new byte[]{0x00,0x00,0x11,0x11,0x11,0x0A,0x04}, // v
+                new byte[]{0x00,0x00,0x11,0x11,0x15,0x15,0x0A}, // w
+                new byte[]{0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}, // x
+                new byte[]{0x00,0x00,0x11,0x11,0x0F,0x01,0x0E}, // y
+                new byte[]{0x00,0x00,0x1F,0x02,0x04,0x08,0x1F}, // z
+                new byte[]{0x02,0x04,0x04,0x08,0x04,0x04,0x02}, // {
+                new byte[]{0x04,0x04,0x04,0x04,0x04,0x04,0x04}, // |
+                new byte[]{0x08,0x04,0x04,0x02,0x04,0x04,0x08}, // }
+                new byte[]{0x00,0x00,0x08,0x15,0x02,0x00,0x00}  // ~
+            };
+
+            float padX = cellW >= 16 ? 1.5f : 1.0f;
+            float stepX = (cellW - padX * 2f) / 5.0f;
+            float padY = 6.0f;
+            float stepY = 4.0f; // 7 dot rows * 4px = 28px tall inside 40px cell
+            float rx = stepX * 0.62f; // slight horizontal beam join
+            float ry = stepY * 0.44f; // crisp scanline separation
+
+            for (int idx = 0; idx < rom.Length; idx++)
+            {
+                char ch = (char)(33 + idx);
+                var mask = new byte[cellW * CellH];
+                byte[] rows = rom[idx];
+
+                for (int r = 0; r < 7; r++)
+                {
+                    byte bits = rows[r];
+                    if (bits == 0) continue;
+                    float cy = padY + (r + 0.5f) * stepY;
+
+                    for (int c = 0; c < 5; c++)
+                    {
+                        if ((bits & (1 << (4 - c))) == 0) continue;
+                        float cx = padX + (c + 0.5f) * stepX;
+
+                        int x0 = Math.Max(0, (int)MathF.Floor(cx - rx - 1f));
+                        int x1 = Math.Min(cellW - 1, (int)MathF.Ceiling(cx + rx + 1f));
+                        int y0 = Math.Max(0, (int)MathF.Floor(cy - ry - 1f));
+                        int y1 = Math.Min(CellH - 1, (int)MathF.Ceiling(cy + ry + 1f));
+
+                        for (int py = y0; py <= y1; py++)
+                        {
+                            float dy = (py + 0.5f - cy) / ry;
+                            for (int px = x0; px <= x1; px++)
+                            {
+                                float dx = (px + 0.5f - cx) / rx;
+                                float d2 = dx * dx + dy * dy;
+                                if (d2 >= 1.35f) continue;
+                                float a = d2 <= 0.45f ? 1.0f : Math.Clamp(1.0f - (d2 - 0.45f) / 0.90f, 0f, 1f);
+                                byte val = (byte)Math.Round(a * 255f);
+                                int off = py * cellW + px;
+                                if (val > mask[off]) mask[off] = val;
+                            }
+                        }
+                    }
+                }
+                dict[ch] = mask;
+            }
         }
 
         public void Dispose()

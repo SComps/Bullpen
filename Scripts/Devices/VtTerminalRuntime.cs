@@ -37,9 +37,18 @@ namespace BullPen.Devices
         private int _lastLedState = -1;
 
         public VtTerminalRuntime(bool isVt220)
+            : this(isVt220 ? "VT220" : "VT100")
         {
-            Session = new VtSession(isVt220 ? "VT220" : "VT100", 80, 24);
-            CrtRenderer = new VtCrtTextureRenderer(isVt220 ? VtPhosphorMode.GreenP31 : VtPhosphorMode.WhiteP4);
+        }
+
+        public VtTerminalRuntime(string terminalType)
+        {
+            string tt = string.IsNullOrWhiteSpace(terminalType) ? "VT220" : terminalType.ToUpperInvariant();
+            Session = new VtSession(tt, 80, 24);
+            var defPhosphor = tt == "VT220" ? VtPhosphorMode.GreenP31 : VtPhosphorMode.WhiteP4;
+            CrtRenderer = new VtCrtTextureRenderer(defPhosphor);
+            if (Session.IsDasherD2)
+                CrtRenderer.FontStyle = VtCrtFontStyle.Dasher5x7;
         }
 
         public void BindVisuals(Node3D visualRoot)

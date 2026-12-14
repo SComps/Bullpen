@@ -22,6 +22,7 @@ namespace BullPen.Core
         Terminal3472,
         TerminalVt100,
         TerminalVt220,
+        TerminalDasherD2,
         DecwriterIII,
         TeletypeAsr33,
         Printer1403,
@@ -207,6 +208,21 @@ namespace BullPen.Core
                 MapColor = new Color(0.22f, 0.76f, 0.56f, 0.95f),
                 DefaultCuuPrefix = "VT",
                 Description = "1983 DEC VT220 ANSI/VT220 terminal with LK201 keyboard (80/132-col, F6-F20, P31 green/amber/white phosphor) over Telnet/TCP."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.TerminalDasherD2,
+                Key = "DasherD2",
+                DisplayName = "Data General Dasher D2 (6053)",
+                ShortLabel = "Dasher D2",
+                Category = DeviceCategory.Terminal,
+                WidthMeters = 1.25f,
+                DepthMeters = 0.85f,
+                HeightMeters = 1.26f,
+                TeleportStandOffMeters = 1.45f,
+                MapColor = new Color(0.18f, 0.56f, 0.86f, 0.95f),
+                DefaultCuuPrefix = "DG",
+                Description = "1977 Data General Dasher D2 (Model 6053) display terminal with iconic navy/cyan keyboard and native single-byte Dasher control codes over Telnet/TCP."
             },
             new DeviceCatalogEntry
             {

@@ -1013,11 +1013,15 @@ namespace BullPen.UI
                 row.AddChild(luEdit);
 
                 var extraOpt = new OptionButton { CustomMinimumSize = new Vector2(145, 0) };
-                bool isVt = entry.ModelType == DeviceModelType.TerminalVt100 || entry.ModelType == DeviceModelType.TerminalVt220;
+                bool isVt = entry.ModelType == DeviceModelType.TerminalVt100 ||
+                            entry.ModelType == DeviceModelType.TerminalVt220 ||
+                            entry.ModelType == DeviceModelType.TerminalDasherD2;
                 bool isHardcopy = entry.Category == DeviceCategory.HardcopyTerminal;
                 if (isVt)
                 {
-                    extraOpt.AddItem("Telnet / Raw TCP (VT)");
+                    extraOpt.AddItem(entry.ModelType == DeviceModelType.TerminalDasherD2
+                        ? "Telnet / TCP (Dasher D2)"
+                        : "Telnet / Raw TCP (VT)");
                     extraOpt.Selected = 0;
                     extraOpt.Disabled = true;
                     luEdit.Editable = false;
@@ -1307,7 +1311,9 @@ namespace BullPen.UI
                                entry.Category == DeviceCategory.OfficeProp;
             bool isKeypunch = entry.ModelType == DeviceModelType.Keypunch029;
             bool isCardReader = entry.ModelType == DeviceModelType.CardReader3505;
-            bool isVt = entry.ModelType == DeviceModelType.TerminalVt100 || entry.ModelType == DeviceModelType.TerminalVt220;
+            bool isVt = entry.ModelType == DeviceModelType.TerminalVt100 ||
+                        entry.ModelType == DeviceModelType.TerminalVt220 ||
+                        entry.ModelType == DeviceModelType.TerminalDasherD2;
             bool isHardcopy = entry.Category == DeviceCategory.HardcopyTerminal;
             _selHostEdit.Editable = !isKeypunch && !isPartition;
             _selPortSpin.Editable = !isKeypunch && !isPartition;
@@ -1326,7 +1332,12 @@ namespace BullPen.UI
             else if (isVt)
             {
                 _selExtraOptLabel.Text = "Emulation:";
-                _selExtraOpt.AddItem(entry.ModelType == DeviceModelType.TerminalVt220 ? "DEC VT220 (Telnet/TCP)" : "DEC VT100 (Telnet/TCP)");
+                _selExtraOpt.AddItem(entry.ModelType switch
+                {
+                    DeviceModelType.TerminalVt220 => "DEC VT220 (Telnet/TCP)",
+                    DeviceModelType.TerminalDasherD2 => "DG Dasher D2 / 6053 (Telnet/TCP)",
+                    _ => "DEC VT100 (Telnet/TCP)"
+                });
                 _selExtraOpt.Selected = 0;
             }
             else if (isHardcopy)
@@ -1373,6 +1384,7 @@ namespace BullPen.UI
                 DeviceModelType.Keypunch029 => "Open Keypunch",
                 DeviceModelType.CardReader3505 => "Open Card Reader",
                 DeviceModelType.TerminalVt100 or DeviceModelType.TerminalVt220 => "Open VT Terminal",
+                DeviceModelType.TerminalDasherD2 => "Open Dasher D2",
                 DeviceModelType.DecwriterIII or DeviceModelType.TeletypeAsr33 => "Open Printing Terminal",
                 _ => entry.Category == DeviceCategory.Terminal ? "Open Terminal" : "Open Printer"
             };

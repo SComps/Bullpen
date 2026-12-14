@@ -45,7 +45,7 @@ namespace BullPen.Player
         private Vector3 _focusWorldPos;
         private Basis _focusWorldBasis;
         private float _savedDefaultFov = 72f;
-        private const float FocusTargetFov = 40f;
+        private const float FocusTargetFov = 44f;
 
         public void SetDefaultFov(float fov)
         {
@@ -144,12 +144,12 @@ namespace BullPen.Player
             Vector2 vpSize = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280f, 720f);
             float aspect = vpSize.Y > 1f ? (vpSize.X / vpSize.Y) : (16f / 9f);
 
-            float distV = (glassH * 0.5f) / (0.80f * tanHalfFov);
-            float distH = (glassW * 0.5f) / (0.88f * tanHalfFov * aspect);
-            float dist = Mathf.Clamp(Mathf.Max(distV, distH), 0.20f, 0.72f);
+            float distV = (glassH * 0.5f) / (0.68f * tanHalfFov);
+            float distH = (glassW * 0.5f) / (0.82f * tanHalfFov * aspect);
+            float dist = Mathf.Clamp(Mathf.Max(distV, distH), 0.24f, 0.78f);
 
             // Slight downward aim offset keeps the CRT glass comfortably above the bottom cheat-sheet ribbon
-            Vector3 lookTarget = screenPos - Vector3.Up * (glassH * 0.035f);
+            Vector3 lookTarget = screenPos - Vector3.Up * (glassH * 0.04f);
             _focusWorldPos = lookTarget + screenFwd * dist;
             _focusWorldBasis = Transform3D.Identity.LookingAt(lookTarget - _focusWorldPos, Vector3.Up).Basis;
 

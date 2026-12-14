@@ -946,6 +946,7 @@ namespace BullPen.Room
 
             if (entry.ModelType == DeviceModelType.TerminalVt100 ||
                 entry.ModelType == DeviceModelType.TerminalVt220 ||
+                entry.ModelType == DeviceModelType.TerminalDasherD2 ||
                 entry.Category == DeviceCategory.HardcopyTerminal)
                 return entry.DisplayName;
 

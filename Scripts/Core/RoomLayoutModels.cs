@@ -82,6 +82,7 @@ namespace BullPen.Core
             rec.Host = defHost;
             if (entry.ModelType == DeviceModelType.TerminalVt100 ||
                 entry.ModelType == DeviceModelType.TerminalVt220 ||
+                entry.ModelType == DeviceModelType.TerminalDasherD2 ||
                 entry.ModelType == DeviceModelType.DecwriterIII ||
                 entry.ModelType == DeviceModelType.TeletypeAsr33)
             {
@@ -626,6 +627,7 @@ namespace BullPen.Core
                         d.Port = 0;
                     else if (entry.ModelType == DeviceModelType.TerminalVt100 ||
                              entry.ModelType == DeviceModelType.TerminalVt220 ||
+                             entry.ModelType == DeviceModelType.TerminalDasherD2 ||
                              entry.ModelType == DeviceModelType.DecwriterIII ||
                              entry.ModelType == DeviceModelType.TeletypeAsr33)
                         d.Port = 23;

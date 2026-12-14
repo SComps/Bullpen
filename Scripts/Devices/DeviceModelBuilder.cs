@@ -32,6 +32,9 @@ namespace BullPen.Devices
                 case DeviceModelType.TerminalVt220:
                     BuildTerminalVt220(visualRoot, p);
                     break;
+                case DeviceModelType.TerminalDasherD2:
+                    BuildTerminalDasherD2(visualRoot, p);
+                    break;
                 case DeviceModelType.DecwriterIII:
                     BuildDecwriterIII(visualRoot, p);
                     break;
@@ -1680,6 +1683,240 @@ namespace BullPen.Devices
             // Thin light-tan cord exiting left-rear (visible in DEC_VT220-a.jpg)
             CreateCylinder("KbCord", kb, new Vector3(-0.245f, 0.010f, -0.118f), new Vector3(90f, -24f, 0f),
                 new Vector3(0.008f, 0.042f, 0.008f), matRearCream);
+
+            BuildOperatorChair(vis, new Vector3(0f, 0f, 0.66f), p.Charcoal, p.Aluminum);
+        }
+
+        // =====================================================================
+        // 11b. DATA GENERAL DASHER D2 (MODEL 6053) DISPLAY TERMINAL
+        //      (from Images/dasher-d2-1.jpg, dasher-d2-2.jpg, dasher-d2-3.jpg)
+        // =====================================================================
+        private static void BuildTerminalDasherD2(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matCream     = DeviceMaterialPalette.MakeLit(new Color(0.875f, 0.855f, 0.785f), null, 0.04f, 0.28f);
+            var matCreamShade= DeviceMaterialPalette.MakeLit(new Color(0.795f, 0.775f, 0.705f), null, 0.04f, 0.26f);
+            var matSeamDark  = DeviceMaterialPalette.MakeLit(new Color(0.240f, 0.235f, 0.220f), null, 0.02f, 0.15f);
+            var matNavy      = DeviceMaterialPalette.MakeLit(new Color(0.115f, 0.215f, 0.395f), null, 0.06f, 0.32f);
+            var matNavyDeep  = DeviceMaterialPalette.MakeLit(new Color(0.075f, 0.145f, 0.280f), null, 0.06f, 0.28f);
+            var matCrtDark   = DeviceMaterialPalette.MakeLit(new Color(0.085f, 0.105f, 0.095f), null, 0.10f, 0.42f);
+            var matKnobBlack = DeviceMaterialPalette.MakeLit(new Color(0.105f, 0.108f, 0.115f), null, 0.08f, 0.34f);
+            var matBadgeWht  = DeviceMaterialPalette.MakeLit(new Color(0.920f, 0.925f, 0.935f), null, 0.05f, 0.35f);
+            var matKeyBlue   = DeviceMaterialPalette.MakeLit(new Color(0.115f, 0.435f, 0.675f), null, 0.05f, 0.34f);
+            var matKeyBlueT  = DeviceMaterialPalette.MakeLit(new Color(0.175f, 0.520f, 0.755f), null, 0.05f, 0.38f);
+            var matKeyCyan   = DeviceMaterialPalette.MakeLit(new Color(0.125f, 0.710f, 0.795f), null, 0.05f, 0.36f);
+            var matKeyCyanT  = DeviceMaterialPalette.MakeLit(new Color(0.215f, 0.805f, 0.875f), null, 0.05f, 0.40f);
+
+            // ── Workstation Desk ──────────────────────────────────────────────
+            CreateBox("DeskTop",  vis, new Vector3(0f,     0.740f,  0f),    new Vector3(1.25f, 0.048f, 0.76f), p.Desk);
+            CreateBox("LegLeft",  vis, new Vector3(-0.56f, 0.360f,  0f),    new Vector3(0.055f, 0.72f, 0.68f), p.Charcoal);
+            CreateBox("LegRight", vis, new Vector3( 0.56f, 0.360f,  0f),    new Vector3(0.055f, 0.72f, 0.68f), p.Charcoal);
+            CreateBox("Modesty",  vis, new Vector3(0f,     0.500f, -0.28f), new Vector3(1.10f, 0.44f, 0.025f), p.Charcoal);
+
+            float deskY = 0.764f;
+
+            // ── Wide Swivel-Tilt Pedestal Base + Sculpted Side Yoke Arms (dasher-d2-1.jpg) ──
+            CreateRoundedExtrusion("BasePlate", vis, new Vector3(0f, deskY + 0.010f, -0.080f),
+                0.430f, 0.020f, 0.260f, 0.006f, matCream);
+            CreateBox("SwivelCollar", vis, new Vector3(0f, deskY + 0.032f, -0.085f),
+                new Vector3(0.320f, 0.028f, 0.140f), matCreamShade);
+
+            // Twin angled yoke cradle arms rising to the left & right tilt-lock knobs
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                var arm = new Node3D
+                {
+                    Name = $"YokeArm{tag}",
+                    Position = new Vector3(side * 0.252f, deskY + 0.125f, -0.070f),
+                    RotationDegrees = new Vector3(8f, 0f, -side * 7f)
+                };
+                vis.AddChild(arm);
+                CreateBox($"YokeStrut{tag}", arm, Vector3.Zero, new Vector3(0.024f, 0.195f, 0.095f), matCream);
+                CreateBox($"YokeFoot{tag}",  vis, new Vector3(side * 0.212f, deskY + 0.034f, -0.072f),
+                    new Vector3(0.090f, 0.026f, 0.105f), matCream);
+
+                // Iconic large circular black tilt-lock knob on outer side of yoke arm
+                CreateCylinder($"TiltCollar{tag}", vis,
+                    new Vector3(side * 0.268f, deskY + 0.212f, -0.056f),
+                    new Vector3(0f, 0f, 90f),
+                    new Vector3(0.078f, 0.016f, 0.078f), matCreamShade);
+                CreateCylinder($"TiltKnob{tag}", vis,
+                    new Vector3(side * 0.285f, deskY + 0.212f, -0.056f),
+                    new Vector3(0f, 0f, 90f),
+                    new Vector3(0.068f, 0.024f, 0.068f), matKnobBlack);
+                CreateCylinder($"TiltKnobCap{tag}", vis,
+                    new Vector3(side * 0.298f, deskY + 0.212f, -0.056f),
+                    new Vector3(0f, 0f, 90f),
+                    new Vector3(0.046f, 0.004f, 0.046f), p.Charcoal);
+            }
+
+            // ── Sculpted Two-Piece Cream Monitor Housing (gently tilted back ~5°) ──
+            var mon = new Node3D
+            {
+                Name = "MonDasherD2",
+                Position = new Vector3(0f, deskY + 0.215f, -0.058f),
+                RotationDegrees = new Vector3(-5f, 0f, 0f)
+            };
+            vis.AddChild(mon);
+
+            // Outer rounded warm-cream cabinet (480 x 334 x 165mm) with signature midline seam
+            CreateRoundedExtrusion("ShellFront", mon, new Vector3(0f, 0f, 0.036f),
+                0.480f, 0.334f, 0.128f, 0.026f, matCream);
+            CreateBox("MidSeamGroove", mon, new Vector3(0f, -0.004f, 0.036f),
+                new Vector3(0.483f, 0.005f, 0.126f), matSeamDark);
+
+            // Tapered rear CRT neck housing
+            CreateTaperedBox("RearHousing", mon,
+                new Vector3(0f, -0.004f, -0.105f),
+                new Vector2(0.456f, 0.312f),
+                new Vector2(0.320f, 0.218f),
+                0.175f, matCream,
+                backOffsetXY: new Vector2(0f, -0.012f));
+
+            // Rear cooling vent louvers
+            for (int i = 0; i < 6; i++)
+                CreateBox($"Vent{i}", mon, new Vector3(-0.08f + i * 0.032f, 0.055f, -0.194f),
+                    new Vector3(0.016f, 0.055f, 0.006f), matSeamDark);
+
+            // ── Iconic Deep Navy-Blue Asymmetric Front Faceplate (dasher-d2-2.jpg) ──
+            float bzFront = 0.100f;
+            CreateRoundedExtrusion("NavyBezel", mon, new Vector3(0f, 0f, bzFront - 0.004f),
+                0.448f, 0.302f, 0.014f, 0.020f, matNavy);
+            CreateRoundedExtrusion("NavyRimInner", mon, new Vector3(0f, 0f, bzFront + 0.001f),
+                0.434f, 0.288f, 0.006f, 0.018f, matNavyDeep);
+
+            // Asymmetric left-offset recessed CRT opening (left ~62% of navy faceplate)
+            float crtX = -0.068f;
+            float crtY =  0.004f;
+            CreateRoundedExtrusion("CrtRecess", mon, new Vector3(crtX, crtY, bzFront + 0.003f),
+                0.282f, 0.220f, 0.010f, 0.022f, matCrtDark);
+            CreateQuad("CrtScreen", mon, new Vector3(crtX, crtY, bzFront + 0.010f),
+                Vector3.Zero, new Vector2(0.262f, 0.198f), p.Screen3279);
+
+            // Right side of navy faceplate: upper-right cream/silver DATA GENERAL badge + lower-right ON-BRIGHT knob
+            CreateBox("DgBadgePlate", mon, new Vector3(0.146f, 0.106f, bzFront + 0.006f),
+                new Vector3(0.068f, 0.016f, 0.004f), matBadgeWht);
+            CreateBox("DgBadgeAccent", mon, new Vector3(0.128f, 0.106f, bzFront + 0.0085f),
+                new Vector3(0.022f, 0.009f, 0.002f), matNavy);
+
+            // ON-BRIGHT rotary knob + PowerLed (exact position from dasher-d2-2.jpg)
+            CreateCylinder("OnBrightKnob", mon,
+                new Vector3(0.114f, -0.098f, bzFront + 0.013f),
+                new Vector3(90f, 0f, 0f),
+                new Vector3(0.022f, 0.018f, 0.022f), matKnobBlack);
+            CreateCylinder("OnBrightCap", mon,
+                new Vector3(0.114f, -0.098f, bzFront + 0.023f),
+                new Vector3(90f, 0f, 0f),
+                new Vector3(0.013f, 0.003f, 0.013f), p.Aluminum);
+            CreateBox("PowerLed", mon, new Vector3(0.144f, -0.098f, bzFront + 0.006f),
+                new Vector3(0.008f, 0.006f, 0.004f), p.Led);
+
+            // ── Iconic Data General Dasher Detached Keyboard (Navy Deck + Cyan/Blue Keys) ──
+            var kb = new Node3D { Name = "DasherKb", Position = new Vector3(0f, deskY, 0.228f) };
+            vis.AddChild(kb);
+
+            var kbProfile = new[]
+            {
+                new Vector2(-0.104f, 0.000f),
+                new Vector2( 0.104f, 0.000f),
+                new Vector2( 0.104f, 0.016f),
+                new Vector2( 0.095f, 0.020f),
+                new Vector2(-0.096f, 0.048f),
+                new Vector2(-0.104f, 0.044f)
+            };
+            CreateProfileExtrusionX("KbShell", kb, Vector3.Zero, kbProfile, 0.548f, matCream);
+
+            // Sloped deep navy-blue top faceplate deck (~8.2° tilt)
+            var deck = new Node3D
+            {
+                Name = "DasherDeck",
+                Position = new Vector3(0f, 0.034f, 0.000f),
+                RotationDegrees = new Vector3(8.2f, 0f, 0f)
+            };
+            kb.AddChild(deck);
+
+            CreateBox("NavyKeyDeck", deck, new Vector3(0f, 0.0005f, 0.000f),
+                new Vector3(0.520f, 0.003f, 0.184f), matNavy);
+
+            // White "DATA GENERAL DASHER" nameplate at upper-right of keyboard deck
+            CreateBox("KbBadge", deck, new Vector3(0.142f, 0.0025f, -0.072f),
+                new Vector3(0.132f, 0.002f, 0.013f), matBadgeWht);
+            CreateBox("KbBadgeInk", deck, new Vector3(0.142f, 0.0037f, -0.072f),
+                new Vector3(0.118f, 0.001f, 0.005f), matNavy);
+
+            var blueKeys = new KeycapBatch();
+            var cyanKeys = new KeycapBatch();
+
+            const float u  = 0.0190f;
+            const float kw = 0.0166f;
+            const float kd = 0.0164f;
+            const float kh = 0.0108f; // tall sculpted spherical Dasher keycaps!
+            const float ky = 0.0022f;
+
+            float fnZ = -0.046f;
+            float r1Z = -0.018f;
+            float r2Z =  0.002f;
+            float r3Z =  0.022f;
+            float r4Z =  0.042f;
+            float r5Z =  0.062f;
+
+            // 1. Top row of 10 bright-cyan Function keys (F1..F10) above main block
+            float fnLeft = -0.142f;
+            for (int c = 0; c < 10; c++)
+                cyanKeys.AddKey(new Vector3(fnLeft + c * u, ky, fnZ), kw, kd * 0.90f, kh * 0.95f);
+
+            // 2. Main QWERTY block (medium-blue alphas flanked by bright-cyan modifiers)
+            float mLeft = -0.228f;
+            // Row 1: ESC (cyan) + 1..0 - ^ \ (blue) + BREAK/DEL (cyan)
+            cyanKeys.AddKey(new Vector3(mLeft + 0.0f * u, ky, r1Z), kw, kd, kh);
+            for (int c = 1; c <= 12; c++)
+                blueKeys.AddKey(new Vector3(mLeft + c * u, ky, r1Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 13.0f * u, ky, r1Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 14.0f * u, ky, r1Z), kw, kd, kh);
+
+            // Row 2: TAB (cyan) + Q..P @ [ (blue) + CR / NEW LINE (cyan)
+            cyanKeys.AddKey(new Vector3(mLeft + 0.25f * u, ky, r2Z), kw * 1.45f, kd, kh);
+            for (int c = 0; c < 12; c++)
+                blueKeys.AddKey(new Vector3(mLeft + (1.50f + c) * u, ky, r2Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 13.75f * u, ky, r2Z), kw * 1.45f, kd, kh);
+
+            // Row 3: CTRL + LOCK (cyan) + A..L ; : (blue) + NEW LINE (cyan)
+            cyanKeys.AddKey(new Vector3(mLeft + 0.0f * u, ky, r3Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 1.0f * u, ky, r3Z), kw, kd, kh);
+            for (int c = 0; c < 11; c++)
+                blueKeys.AddKey(new Vector3(mLeft + (2.0f + c) * u, ky, r3Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 13.55f * u, ky, r3Z), kw * 1.85f, kd, kh);
+
+            // Row 4: SHIFT (cyan) + Z../ (blue) + SHIFT (cyan)
+            cyanKeys.AddKey(new Vector3(mLeft + 0.55f * u, ky, r4Z), kw * 2.00f, kd, kh);
+            for (int c = 0; c < 10; c++)
+                blueKeys.AddKey(new Vector3(mLeft + (2.10f + c) * u, ky, r4Z), kw, kd, kh);
+            cyanKeys.AddKey(new Vector3(mLeft + 12.65f * u, ky, r4Z), kw * 1.95f, kd, kh);
+
+            // Row 5: Wide medium-blue Dasher Spacebar
+            blueKeys.AddKey(new Vector3(mLeft + 7.20f * u, ky, r5Z), u * 9.0f, kd * 1.05f, kh * 0.95f);
+
+            // 3. Middle 3x4 bright-cyan Cursor / Editing Cluster (exact from dasher-d2-2.jpg)
+            float navLeft = 0.072f;
+            float[] navRows = { r1Z, r2Z, r3Z, r4Z };
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 3; c++)
+                    cyanKeys.AddKey(new Vector3(navLeft + c * u, ky, navRows[r]), kw, kd, kh);
+
+            // 4. Right Numeric Keypad: 3 bright-cyan top keys + 4x4 medium-blue keypad
+            float npLeft = 0.148f;
+            for (int c = 0; c < 3; c++)
+                cyanKeys.AddKey(new Vector3(npLeft + c * u, ky, fnZ), kw, kd * 0.90f, kh * 0.95f);
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    blueKeys.AddKey(new Vector3(npLeft + c * u, ky, navRows[r]), kw, kd, kh);
+
+            blueKeys.Commit("DasherBlueKeys", deck, matKeyBlue, matKeyBlueT);
+            cyanKeys.Commit("DasherCyanKeys", deck, matKeyCyan, matKeyCyanT);
+
+            // Black keyboard cord curving back under the pedestal
+            CreateCylinder("KbCord", kb, new Vector3(0.085f, 0.012f, -0.135f), new Vector3(90f, 18f, 0f),
+                new Vector3(0.009f, 0.075f, 0.009f), matKnobBlack);
 
             BuildOperatorChair(vis, new Vector3(0f, 0f, 0.66f), p.Charcoal, p.Aluminum);
         }

@@ -112,6 +112,13 @@ namespace BullPen.Vt
         private char _csiPrefix;
         private int _vt52PendingRow;
 
+        // Data General Dasher D2 (Model 6053) native single-byte protocol state
+        private enum DasherState { Normal, CupCol, CupRow, Ext1E }
+        private DasherState _dasherState = DasherState.Normal;
+        private int _dasherPendingCol;
+        private bool _dasherRollEnabled = true;
+        private bool _dasherBlinkEnabled = true;
+
         // Telnet IAC state
         private enum TelnetState { Data, Iac, Will, Wont, Do, Dont, Sb, SbIac }
         private TelnetState _tState = TelnetState.Data;
@@ -122,7 +129,11 @@ namespace BullPen.Vt
         private CancellationTokenSource _cts;
         private readonly object _sendLock = new object();
 
-        public string TerminalType { get; set; } = "VT220"; // "VT100" or "VT220"
+        public string TerminalType { get; set; } = "VT220"; // "VT100", "VT220", or "D2" (Data General Dasher D2 / 6053)
+        public bool IsDasherD2 =>
+            string.Equals(TerminalType, "D2", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(TerminalType, "DASHERD2", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(TerminalType, "DG6053", StringComparison.OrdinalIgnoreCase);
         public string Answerback { get; set; } = "";        // Sent in response to ENQ (0x05); defaults to TerminalType + CR
         public bool LocalEcho { get; set; } = false;
         public bool SendCrLf { get; set; } = false;
@@ -197,6 +208,9 @@ namespace BullPen.Vt
                 _csiBuf.Clear();
                 _csiInter.Clear();
                 _csiPrefix = '\0';
+                _dasherState = DasherState.Normal;
+                _dasherRollEnabled = true;
+                _dasherBlinkEnabled = true;
                 SaveCursorState();
                 Version++;
             }
@@ -382,7 +396,9 @@ namespace BullPen.Vt
             SendRaw(new[] { b });
             if (LocalEcho)
             {
-                byte[] erase = { (byte)'\b', (byte)' ', (byte)'\b' };
+                byte[] erase = IsDasherD2
+                    ? new byte[] { 0x19, (byte)' ', 0x19 } // Dasher D2: Cursor Left, Space, Cursor Left
+                    : new byte[] { (byte)'\b', (byte)' ', (byte)'\b' };
                 FeedHostBytes(erase, 0, erase.Length);
             }
         }
@@ -564,12 +580,196 @@ namespace BullPen.Vt
         {
             lock (_lock)
             {
+                bool dasher = IsDasherD2;
                 for (int i = 0; i < length; i++)
                 {
                     byte raw = data[offset + i];
-                    ProcessByte(raw);
+                    if (dasher) ProcessDasherD2Byte(raw);
+                    else ProcessByte(raw);
                 }
                 Version++;
+            }
+        }
+
+        /// <summary>
+        /// Native Data General Dasher D2 (Model 6053) single-byte control code state machine.
+        /// Uses binary single-byte controls (0x03..0x1E) rather than ANSI ESC [ sequences.
+        /// </summary>
+        private void ProcessDasherD2Byte(byte raw)
+        {
+            byte b = (byte)(raw & 0x7F);
+
+            if (_dasherState == DasherState.CupCol)
+            {
+                _dasherPendingCol = b;
+                _dasherState = DasherState.CupRow;
+                return;
+            }
+            if (_dasherState == DasherState.CupRow)
+            {
+                _curCol = _dasherPendingCol % _cols;
+                _curRow = b % _rows;
+                _pendingWrap = false;
+                _dasherState = DasherState.Normal;
+                return;
+            }
+            if (_dasherState == DasherState.Ext1E)
+            {
+                _dasherState = DasherState.Normal;
+                if (b == 'D') _curAttr |= AttrReverse;
+                else if (b == 'E') _curAttr &= unchecked((byte)~AttrReverse);
+                else if (b == 'F') SendRaw(new byte[] { 0x1E, (byte)'o', 0x23, 0x21, 0x03 }); // Model ID (D2 / 6053)
+                return;
+            }
+
+            switch (b)
+            {
+                case 0x00: // NUL
+                case 0x7F: // DEL ignored on receive
+                    return;
+                case 0x03: // Blink Enable (global)
+                    _dasherBlinkEnabled = true;
+                    return;
+                case 0x04: // Blink Disable (global)
+                    _dasherBlinkEnabled = false;
+                    return;
+                case 0x05: // Read Cursor Address -> reply US (0x1F), col, row
+                    SendRaw(new byte[] { 0x1F, (byte)_curCol, (byte)_curRow });
+                    return;
+                case 0x07: // Bell
+                    return;
+                case 0x08: // Cursor Home (0, 0) — on Dasher D2, 0x08 is HOME (0x19 is Cursor Left)
+                    _curRow = 0;
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    return;
+                case 0x09: // Horizontal Tab (every 8 columns)
+                {
+                    int next = ((_curCol / 8) + 1) * 8;
+                    if (next >= _cols)
+                    {
+                        _curCol = 0;
+                        DasherAdvanceRow();
+                    }
+                    else
+                    {
+                        _curCol = next;
+                    }
+                    _pendingWrap = false;
+                    return;
+                }
+                case 0x0A: // New Line (CR + LF on Dasher D2)
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    DasherAdvanceRow();
+                    return;
+                case 0x0B: // Erase to End of Line (EOL)
+                    ClearCells(_curRow * _cols + _curCol, _cols - _curCol);
+                    return;
+                case 0x0C: // Erase Page (Clear Screen + Home + Reset Attributes)
+                    ClearCells(0, _cells.Length);
+                    Array.Clear(_lineAttrs, 0, _lineAttrs.Length);
+                    _curRow = 0;
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    _curAttr = 0;
+                    return;
+                case 0x0D: // Carriage Return
+                    _curCol = 0;
+                    _pendingWrap = false;
+                    return;
+                case 0x0E: // Start Blink
+                    _curAttr |= AttrBlink;
+                    return;
+                case 0x0F: // End Blink
+                    _curAttr &= unchecked((byte)~AttrBlink);
+                    return;
+                case 0x10: // Write Cursor Address (followed by raw col, row)
+                    _dasherState = DasherState.CupCol;
+                    return;
+                case 0x12: // Roll Enable (scroll at bottom)
+                    _dasherRollEnabled = true;
+                    return;
+                case 0x13: // Roll Disable (wrap to top row instead of scrolling)
+                    _dasherRollEnabled = false;
+                    return;
+                case 0x14: // Start Underscore (Underline On)
+                    _curAttr |= AttrUnderline;
+                    return;
+                case 0x15: // End Underscore (Underline Off)
+                    _curAttr &= unchecked((byte)~AttrUnderline);
+                    return;
+                case 0x17: // Cursor Up (wraps top -> bottom)
+                    _curRow = _curRow == 0 ? (_rows - 1) : (_curRow - 1);
+                    _pendingWrap = false;
+                    return;
+                case 0x18: // Cursor Right (wraps col 79 -> next row col 0)
+                    _curCol++;
+                    if (_curCol >= _cols)
+                    {
+                        _curCol = 0;
+                        DasherAdvanceRow();
+                    }
+                    _pendingWrap = false;
+                    return;
+                case 0x19: // Cursor Left (wraps col 0 -> prev row col 79)
+                    _curCol--;
+                    if (_curCol < 0)
+                    {
+                        _curCol = _cols - 1;
+                        _curRow = _curRow == 0 ? (_rows - 1) : (_curRow - 1);
+                    }
+                    _pendingWrap = false;
+                    return;
+                case 0x1A: // Cursor Down (wraps bottom -> top)
+                    _curRow = (_curRow + 1 >= _rows) ? 0 : (_curRow + 1);
+                    _pendingWrap = false;
+                    return;
+                case 0x1C: // Start Dim (Reduced Intensity)
+                    _curAttr |= AttrDim;
+                    return;
+                case 0x1D: // End Dim (Normal Intensity)
+                    _curAttr &= unchecked((byte)~AttrDim);
+                    return;
+                case 0x1E: // Extended command prefix
+                    _dasherState = DasherState.Ext1E;
+                    return;
+            }
+
+            if (b < 0x20) return;
+
+            byte attr = _curAttr;
+            if (!_dasherBlinkEnabled)
+                attr &= unchecked((byte)~AttrBlink);
+
+            _cells[_curRow * _cols + _curCol] = new VtCell
+            {
+                Char = (char)b,
+                FgColor = 0,
+                BgColor = 0,
+                Attr = attr
+            };
+
+            _curCol++;
+            if (_curCol >= _cols)
+            {
+                _curCol = 0;
+                DasherAdvanceRow();
+            }
+        }
+
+        private void DasherAdvanceRow()
+        {
+            if (_curRow + 1 >= _rows)
+            {
+                if (_dasherRollEnabled)
+                    ScrollUp(0, _rows - 1, 1);
+                else
+                    _curRow = 0;
+            }
+            else
+            {
+                _curRow++;
             }
         }
 

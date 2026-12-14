@@ -145,14 +145,21 @@ namespace BullPen.Devices
                     Lighting = new LightingFixtureRuntime(isDisco);
                 }
             }
-            else if (CatalogEntry.ModelType == DeviceModelType.TerminalVt100 || CatalogEntry.ModelType == DeviceModelType.TerminalVt220)
+            else if (CatalogEntry.ModelType == DeviceModelType.TerminalVt100 ||
+                     CatalogEntry.ModelType == DeviceModelType.TerminalVt220 ||
+                     CatalogEntry.ModelType == DeviceModelType.TerminalDasherD2)
             {
                 ClearAllExcept("vt");
-                bool is220 = CatalogEntry.ModelType == DeviceModelType.TerminalVt220;
-                if (VtTerminal == null || (is220 ? VtTerminal.Session.TerminalType != "VT220" : VtTerminal.Session.TerminalType != "VT100"))
+                string expectedType = CatalogEntry.ModelType switch
+                {
+                    DeviceModelType.TerminalVt220 => "VT220",
+                    DeviceModelType.TerminalDasherD2 => "D2",
+                    _ => "VT100"
+                };
+                if (VtTerminal == null || !string.Equals(VtTerminal.Session.TerminalType, expectedType, StringComparison.OrdinalIgnoreCase))
                 {
                     VtTerminal?.Dispose();
-                    VtTerminal = new VtTerminalRuntime(is220);
+                    VtTerminal = new VtTerminalRuntime(expectedType);
                 }
             }
             else if (CatalogEntry.Category == DeviceCategory.Terminal)

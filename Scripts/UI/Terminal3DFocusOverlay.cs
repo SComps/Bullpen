@@ -107,6 +107,18 @@ namespace BullPen.UI
 
             (string key, string label, Color accent)[] items = mode switch
             {
+                "dasher" => new[]
+                {
+                    ("F1-F10", "0x1E q-z", new Color(0.28f, 0.88f, 0.96f)),
+                    ("F11/F12", "C1 / C2", new Color(0.28f, 0.88f, 0.96f)),
+                    ("Home", "0x08", new Color(0.55f, 0.95f, 0.65f)),
+                    ("Arrows", "0x17-1A", new Color(0.55f, 0.95f, 0.65f)),
+                    ("End", "Erase EOL", new Color(1.0f, 0.80f, 0.36f)),
+                    ("PgUp", "Erase Pg", new Color(1.0f, 0.56f, 0.48f)),
+                    ("PgDn", "New Line", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Ctrl+[", "ESC", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Esc", "Step Back", new Color(0.78f, 0.84f, 0.90f))
+                },
                 "vt" => new[]
                 {
                     ("F1-F4", "PF1-PF4", new Color(0.42f, 0.86f, 1.0f)),
@@ -223,7 +235,7 @@ namespace BullPen.UI
 
             if (IsVt)
             {
-                RebuildCheatRibbon("vt");
+                RebuildCheatRibbon(VtSession != null && VtSession.IsDasherD2 ? "dasher" : "vt");
                 string spec = $"{_device.Data.Host}:{_device.Data.Port}";
                 _statusLabel.Text = _device.IsConnected
                     ? $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({VtSession.Cols}x{VtSession.Rows})  •  Connected ({spec})"

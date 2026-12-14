@@ -276,7 +276,7 @@ namespace BullPen
                     throw new Exception("BSC 3780 frame builder verification failed.");
                 GD.Print("[SELF-TEST] NJE/RJE dual-protocol engine (TCP/IP NJE VMNET + BSC 3780 RJE) verified.");
 
-                GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505/NJE-RJE + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
+                GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505/NJE-RJE + DEC VT100/VT220/DECwriter III/ASR-33 + DG Dasher D2), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Dasher-D2/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 Callable.From(() => GetTree().Quit(0)).CallDeferred();
                 }
                 finally
@@ -749,6 +749,67 @@ namespace BullPen
 
                 if (!received.Contains("ASR33\r") || !received.Contains("HELLO ASR33"))
                     throw new Exception($"ASR-33 ENQ/paper-tape loopback mismatch: got '{received}'");
+            }
+
+            // D. Data General Dasher D2 (6053) native single-byte control code loopback
+            var d2Rec = _roomManager.Layout.Devices.First(d => d.ModelKey == "DasherD2");
+            var d2Node = _roomManager.FindNode(d2Rec.Id) ?? throw new Exception("Missing DasherD2 node");
+            var d2 = d2Node.VtTerminal ?? throw new Exception("Missing DasherD2 VtTerminalRuntime");
+            if (!d2.Session.IsDasherD2)
+                throw new Exception($"DasherD2 session not in Dasher mode: TerminalType={d2.Session.TerminalType}");
+
+            using (var listener = new TcpListener(IPAddress.Loopback, 0))
+            {
+                listener.Start();
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                byte[] replyBytes = Array.Empty<byte>();
+                var srvTask = Task.Run(async () =>
+                {
+                    using var srv = await listener.AcceptTcpClientAsync();
+                    using var stream = srv.GetStream();
+                    // 0x0C Erase Page, 0x10 0x05 0x02 Write Cursor (col=5, row=2), 0x14 Underline On,
+                    // "DASHER D2", 0x15 Underline Off, 0x1C Dim On, " 6053", 0x1D Dim Off, 0x05 Read Cursor Address
+                    byte[] payload =
+                    {
+                        0x0C, 0x10, 0x05, 0x02, 0x14,
+                        (byte)'D', (byte)'A', (byte)'S', (byte)'H', (byte)'E', (byte)'R', (byte)' ', (byte)'D', (byte)'2',
+                        0x15, 0x1C, (byte)' ', (byte)'6', (byte)'0', (byte)'5', (byte)'3', 0x1D,
+                        0x05
+                    };
+                    await stream.WriteAsync(payload, 0, payload.Length);
+                    await stream.FlushAsync();
+
+                    var buf = new byte[16];
+                    int total = 0;
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    while (total < 3 && sw.ElapsedMilliseconds < 1200)
+                    {
+                        if (stream.DataAvailable)
+                        {
+                            int n = await stream.ReadAsync(buf, total, buf.Length - total);
+                            if (n <= 0) break;
+                            total += n;
+                        }
+                        else await Task.Delay(15);
+                    }
+                    replyBytes = buf.Take(total).ToArray();
+                });
+
+                _roomManager.UpdateDeviceConnection(d2Rec.Id, "127.0.0.1", port, "", "", false, save: false);
+                if (!await d2Node.ConnectAsync()) throw new Exception($"Dasher D2 connect failed: {d2.StatusText}");
+                await srvTask;
+                await Task.Delay(40);
+
+                // Expected Read Cursor Address reply: 0x1F (US), col=5+14=19 (0x13), row=2 (0x02)
+                if (replyBytes.Length < 3 || replyBytes[0] != 0x1F || replyBytes[1] != 19 || replyBytes[2] != 2)
+                    throw new Exception($"Dasher D2 Read Cursor Address (0x05) reply mismatch: {BitConverter.ToString(replyBytes)}");
+
+                string d2Screen = d2.Session.ExtractScreenText();
+                if (!d2Screen.Contains("DASHER D2 6053"))
+                    throw new Exception($"Dasher D2 screen text mismatch:\n{d2Screen}");
+                d2.CrtRenderer.Render(d2.Session, cursorVisible: true);
+                d2Node.Disconnect();
+                listener.Stop();
             }
         }
 
