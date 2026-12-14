@@ -22,6 +22,8 @@ namespace BullPen.UI
 
         private Label _statusLabel;
         private Button _exitBtn;
+        private HBoxContainer _cheatRibbon;
+        private string _builtRibbonMode = "";
 
         public event Action ExitRequested;
         public event Action<PlacedDeviceNode> SwitchTo2DModalRequested;
@@ -43,19 +45,24 @@ namespace BullPen.UI
 
         private void BuildUi()
         {
-            // Single slim bottom bar matching ComputerRoom's DrawFocused3DTerminalBar
+            // Sleek two-tier bottom ribbon tucked cleanly below the 3D CRT monitor (never obscures the screen)
             var botPanel = new PanelContainer { MouseFilter = MouseFilterEnum.Stop };
-            botPanel.AddThemeStyleboxOverride("panel", UiThemeFactory.MakeCompactHudPanel(0.54f, 0.24f));
+            botPanel.AddThemeStyleboxOverride("panel", UiThemeFactory.MakeCompactHudPanel(0.66f, 0.30f));
             botPanel.SetAnchorsPreset(LayoutPreset.BottomWide);
-            botPanel.AnchorLeft = 0.10f;
-            botPanel.AnchorRight = 0.90f;
-            botPanel.OffsetTop = -26;
+            botPanel.AnchorLeft = 0.02f;
+            botPanel.AnchorRight = 0.98f;
+            botPanel.OffsetTop = -52;
             botPanel.OffsetBottom = -4;
             AddChild(botPanel);
 
+            var stack = new VBoxContainer();
+            stack.AddThemeConstantOverride("separation", 3);
+            botPanel.AddChild(stack);
+
+            // Top slim status + window controls bar
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
-            botPanel.AddChild(row);
+            stack.AddChild(row);
 
             _statusLabel = new Label
             {
@@ -64,10 +71,10 @@ namespace BullPen.UI
                 VerticalAlignment = VerticalAlignment.Center,
                 ClipText = true
             };
-            UiThemeFactory.ApplyCompactHudLabelStyle(_statusLabel, 10, new Color(0.76f, 0.83f, 0.90f, 0.76f));
+            UiThemeFactory.ApplyCompactHudLabelStyle(_statusLabel, 11, new Color(0.82f, 0.90f, 0.96f, 0.92f));
             row.AddChild(_statusLabel);
 
-            var open2dBtn = new Button { Text = "2D Window", CustomMinimumSize = new Vector2(74, 18) };
+            var open2dBtn = new Button { Text = "2D Window", CustomMinimumSize = new Vector2(78, 19) };
             UiThemeFactory.ApplyCompactHudButtonStyle(open2dBtn);
             open2dBtn.Pressed += () =>
             {
@@ -76,10 +83,104 @@ namespace BullPen.UI
             };
             row.AddChild(open2dBtn);
 
-            _exitBtn = new Button { Text = "Step Back (Esc)", CustomMinimumSize = new Vector2(106, 18) };
+            _exitBtn = new Button { Text = "Step Back (Esc)", CustomMinimumSize = new Vector2(106, 19) };
             UiThemeFactory.ApplyCompactHudButtonStyle(_exitBtn);
             _exitBtn.Pressed += () => ExitRequested?.Invoke();
             row.AddChild(_exitBtn);
+
+            // Bottom cheat-sheet keycap ribbon (dynamically populated for 3270 / VT / NJE-RJE)
+            _cheatRibbon = new HBoxContainer
+            {
+                Alignment = BoxContainer.AlignmentMode.Center,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            _cheatRibbon.AddThemeConstantOverride("separation", 6);
+            stack.AddChild(_cheatRibbon);
+        }
+
+        private void RebuildCheatRibbon(string mode)
+        {
+            if (_cheatRibbon == null || _builtRibbonMode == mode) return;
+            _builtRibbonMode = mode;
+            foreach (Node ch in _cheatRibbon.GetChildren())
+                ch.QueueFree();
+
+            (string key, string label, Color accent)[] items = mode switch
+            {
+                "vt" => new[]
+                {
+                    ("F1-F4", "PF1-PF4", new Color(0.42f, 0.86f, 1.0f)),
+                    ("Ctrl+[", "ESC", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Ctrl+C", "Break", new Color(1.0f, 0.56f, 0.48f)),
+                    ("Ctrl+Z", "Suspend", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Arrows / Home / End", "Cursor", new Color(0.55f, 0.95f, 0.65f)),
+                    ("PgUp / PgDn", "Scroll", new Color(0.55f, 0.95f, 0.65f)),
+                    ("Esc", "Step Back", new Color(0.78f, 0.84f, 0.90f))
+                },
+                "njerje" => new[]
+                {
+                    ("CONNECT", "Open Link", new Color(0.45f, 0.96f, 0.62f)),
+                    ("DISCONNECT", "Hang Up", new Color(1.0f, 0.56f, 0.48f)),
+                    ("$DN", "Nodes", new Color(0.42f, 0.86f, 1.0f)),
+                    ("$DA", "Active Jobs", new Color(0.42f, 0.86f, 1.0f)),
+                    ("Q SYSTEM", "RSCS Status", new Color(0.42f, 0.86f, 1.0f)),
+                    ("CLEAR", "Clear Log", new Color(1.0f, 0.80f, 0.36f)),
+                    ("HELP", "Commands", new Color(1.0f, 0.80f, 0.36f)),
+                    ("2D Window", "JCL & PDFs", new Color(0.78f, 0.84f, 0.90f))
+                },
+                _ => new[]
+                {
+                    ("Enter", "Send", new Color(0.45f, 0.96f, 0.62f)),
+                    ("Tab / Sh+Tab", "Field", new Color(0.55f, 0.95f, 0.65f)),
+                    ("Home", "1st Field", new Color(0.55f, 0.95f, 0.65f)),
+                    ("End", "Erase EOF", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Ins", "Insert", new Color(1.0f, 0.80f, 0.36f)),
+                    ("PgUp / PgDn", "PF7 / PF8", new Color(0.42f, 0.86f, 1.0f)),
+                    ("F1-12 / Sh+F", "PF1-24", new Color(0.42f, 0.86f, 1.0f)),
+                    ("Alt+C", "Clear", new Color(1.0f, 0.56f, 0.48f)),
+                    ("Alt+1-3", "PA1-3", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Alt+R", "Reset", new Color(1.0f, 0.56f, 0.48f)),
+                    ("Alt+S", "SysReq", new Color(1.0f, 0.80f, 0.36f)),
+                    ("Click", "Cursor", new Color(0.78f, 0.84f, 0.90f))
+                }
+            };
+
+            foreach (var (key, label, accent) in items)
+            {
+                var pill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+                var sb = new StyleBoxFlat
+                {
+                    BgColor = new Color(0.08f, 0.11f, 0.16f, 0.86f),
+                    BorderColor = new Color(accent.R, accent.G, accent.B, 0.45f),
+                    BorderWidthLeft = 1,
+                    BorderWidthRight = 1,
+                    BorderWidthTop = 1,
+                    BorderWidthBottom = 1,
+                    CornerRadiusTopLeft = 3,
+                    CornerRadiusTopRight = 3,
+                    CornerRadiusBottomLeft = 3,
+                    CornerRadiusBottomRight = 3,
+                    ContentMarginLeft = 5,
+                    ContentMarginRight = 5,
+                    ContentMarginTop = 1,
+                    ContentMarginBottom = 1
+                };
+                pill.AddThemeStyleboxOverride("panel", sb);
+
+                var hb = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                hb.AddThemeConstantOverride("separation", 4);
+                pill.AddChild(hb);
+
+                var kLbl = new Label { Text = key, MouseFilter = MouseFilterEnum.Ignore };
+                UiThemeFactory.ApplyCompactHudLabelStyle(kLbl, 10, accent);
+                hb.AddChild(kLbl);
+
+                var aLbl = new Label { Text = label, MouseFilter = MouseFilterEnum.Ignore };
+                UiThemeFactory.ApplyCompactHudLabelStyle(aLbl, 10, new Color(0.84f, 0.88f, 0.93f, 0.86f));
+                hb.AddChild(aLbl);
+
+                _cheatRibbon.AddChild(pill);
+            }
         }
 
         public void OpenForDevice(PlacedDeviceNode device)
@@ -115,22 +216,25 @@ namespace BullPen.UI
 
             if (IsNjeRje)
             {
-                _statusLabel.Text = $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({_device.NjeRje.StatusText})  •  Type commands (CONNECT, $DN, $DA, Q SYSTEM, HELP)  •  '2D Window' for JCL & PDFs";
+                RebuildCheatRibbon("njerje");
+                _statusLabel.Text = $"3D FOCUS: {_device.CatalogEntry.DisplayName}  •  {_device.NjeRje.StatusText}  ({(_device.Data.Host ?? "127.0.0.1")}:{_device.Data.Port})";
                 return;
             }
 
             if (IsVt)
             {
+                RebuildCheatRibbon("vt");
                 string spec = $"{_device.Data.Host}:{_device.Data.Port}";
                 _statusLabel.Text = _device.IsConnected
-                    ? $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({VtSession.Cols}x{VtSession.Rows})  •  Type directly  •  F1-F4=PF1-PF4  •  Ctrl+[=ESC  •  Click '2D Window' for options"
+                    ? $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({VtSession.Cols}x{VtSession.Rows})  •  Connected ({spec})"
                     : $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({spec})  •  {_device.VtTerminal.StatusText}  •  Click '2D Window' to choose host";
                 return;
             }
 
+            RebuildCheatRibbon("3270");
             string spec3270 = TerminalSessionModal.FormatCanonical(_device.Data.Host, _device.Data.Port, _device.Data.LuName);
             _statusLabel.Text = _device.IsConnected
-                ? $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({_device.Data.TerminalModel})  •  Alt+C=Clear  •  Alt+1-3=PA1-3  •  Alt+R=Reset  •  Alt+S=SysReq  •  F1-12/Shift=PF1-24"
+                ? $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({_device.Data.TerminalModel})  •  Connected ({spec3270})"
                 : $"3D FOCUS: {_device.CatalogEntry.DisplayName} ({spec3270})  •  {_device.Terminal.StatusText}  •  Click '2D Window' to choose host/model";
         }
 
