@@ -3165,10 +3165,10 @@ namespace BullPen.Devices
                 {
                     Name = $"LedLbl_{i}",
                     Text = ledLabels[i],
-                    FontSize = 18,
-                    PixelSize = 0.00055f,
+                    FontSize = 16,
+                    PixelSize = 0.00036f,
                     Modulate = new Color(0.84f, 0.88f, 0.92f),
-                    Position = new Vector3(lx, 0.095f, 0.197f)
+                    Position = new Vector3(lx, 0.096f, 0.197f)
                 };
                 modem.AddChild(lbl);
             }
@@ -3182,7 +3182,7 @@ namespace BullPen.Devices
             {
                 Text = "IBM 3865  NJE/RJE MODEM",
                 FontSize = 16,
-                PixelSize = 0.00055f,
+                PixelSize = 0.00038f,
                 Modulate = new Color(0.95f, 0.97f, 1.0f),
                 Position = new Vector3(0f, 0.170f, 0.197f)
             };
@@ -3228,13 +3228,14 @@ namespace BullPen.Devices
             {
                 Name = "ConsoleStatusText",
                 Text = "IBM NJE/RJE CONSOLE\n-------------------\nMODE: NJE-TCP :175\nNODE: BULLPEN->MVS38J\nLINK: OFFLINE\nTX: 0 B   RX: 0 B",
-                FontSize = 22,
-                PixelSize = 0.00088f,
+                FontSize = 18,
+                PixelSize = 0.00050f,
+                LineSpacing = 3.0f,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
                 Modulate = new Color(0.28f, 1.0f, 0.56f),
                 OutlineSize = 0,
-                Position = new Vector3(-0.148f, 0.362f, 0.156f)
+                Position = new Vector3(-0.142f, 0.352f, 0.156f)
             };
             crt.AddChild(crtText);
             // Lower bezel IBM badge + brightness/contrast rotary dials + power LED
@@ -3353,7 +3354,7 @@ namespace BullPen.Devices
             {
                 Text = "SYSOUT PRINTER",
                 FontSize = 15,
-                PixelSize = 0.00052f,
+                PixelSize = 0.00036f,
                 Modulate = new Color(0.95f, 0.97f, 1.0f),
                 Position = new Vector3(-0.12f, 0.160f, 0.206f)
             };
