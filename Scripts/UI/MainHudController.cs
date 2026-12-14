@@ -540,7 +540,7 @@ namespace BullPen.UI
             if (!ignoreTimer && _introAudioPlayer != null && _introAudioPlayer.Playing) return;
             if (_paNormalClips.Count == 0 && _paGagClips.Count == 0) return;
 
-            bool pickGag = _paGagClips.Count > 0 && (_paNormalClips.Count == 0 || _paRng.NextDouble() < 0.18);
+            bool pickGag = _paGagClips.Count > 0 && (_paNormalClips.Count == 0 || _paRng.NextDouble() < 0.35);
             var pool = pickGag ? _paGagClips : _paNormalClips;
             string chosen = pool[_paRng.Next(pool.Count)];
             if (pool.Count > 1 && string.Equals(chosen, _lastPaClip, System.StringComparison.OrdinalIgnoreCase))

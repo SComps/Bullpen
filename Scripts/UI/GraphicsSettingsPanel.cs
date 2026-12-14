@@ -320,27 +320,19 @@ namespace BullPen.UI
 
             _autoStartAudioCheck = new CheckBox
             {
-                Text = "Auto start audio",
-                TooltipText = "Automatically play the room intro MP3 from the Audio folder once when entering the room (toggle anytime with F8)"
+                Text = "Auto-start Music on Room Entry",
+                TooltipText = "Automatically play MP3 tracks from the Audio folder once when entering the room (uncheck to keep music off until you press F8)"
             };
             _autoStartAudioCheck.Toggled += on => { if (!_syncing) { _draft.AutoStartAudio = on; ApplyAudioOnly(true); } };
             toggleRow.AddChild(_autoStartAudioCheck);
 
-            _printerSoundsCheck = new CheckBox
+            _ambientHumCheck = new CheckBox
             {
-                Text = "Printer Sounds (1403 / 3211 / 3287 / Proprinter)",
-                TooltipText = "Enable realistic chain-printer and dot-matrix line impact sounds while printers are active"
+                Text = "Ambient Room / HVAC Hum",
+                TooltipText = "Subtle continuous computer-room HVAC airflow & fluorescent room tone"
             };
-            _printerSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePrinterSounds = on; ApplyAudioOnly(true); } };
-            toggleRow.AddChild(_printerSoundsCheck);
-
-            _keyboardSoundsCheck = new CheckBox
-            {
-                Text = "Keyboard Keystroke Clicks (Beam-Spring & Model M)",
-                TooltipText = "Enable mechanical beam-spring and Model M buckling-spring keystroke clicks on terminals"
-            };
-            _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyAudioOnly(true); } };
-            toggleRow.AddChild(_keyboardSoundsCheck);
+            _ambientHumCheck.Toggled += on => { if (!_syncing) { _draft.EnableAmbientHum = on; ApplyAudioOnly(true); } };
+            toggleRow.AddChild(_ambientHumCheck);
 
             var toggleRow2 = new HBoxContainer();
             toggleRow2.AddThemeConstantOverride("separation", 18);
@@ -349,7 +341,7 @@ namespace BullPen.UI
             _paAnnouncementsCheck = new CheckBox
             {
                 Text = "Overhead PA Announcements",
-                TooltipText = "Play periodic vintage office bullpen PA intercom pages and occasional humorous announcements"
+                TooltipText = "Play periodic vintage office bullpen PA intercom pages and humorous announcements"
             };
             _paAnnouncementsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePaAnnouncements = on; ApplyAudioOnly(true); } };
             toggleRow2.AddChild(_paAnnouncementsCheck);
@@ -363,13 +355,25 @@ namespace BullPen.UI
             testPaBtn.Pressed += () => TestPaRequested?.Invoke();
             toggleRow2.AddChild(testPaBtn);
 
-            _ambientHumCheck = new CheckBox
+            var toggleRow3 = new HBoxContainer();
+            toggleRow3.AddThemeConstantOverride("separation", 18);
+            audioBox.AddChild(toggleRow3);
+
+            _printerSoundsCheck = new CheckBox
             {
-                Text = "Ambient Room / HVAC Hum",
-                TooltipText = "Subtle continuous computer-room HVAC airflow & fluorescent room tone"
+                Text = "Printer Sounds (1403 / 3211 / 3287 / Proprinter)",
+                TooltipText = "Enable realistic chain-printer and dot-matrix line impact sounds while printers are active"
             };
-            _ambientHumCheck.Toggled += on => { if (!_syncing) { _draft.EnableAmbientHum = on; ApplyAudioOnly(true); } };
-            toggleRow2.AddChild(_ambientHumCheck);
+            _printerSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnablePrinterSounds = on; ApplyAudioOnly(true); } };
+            toggleRow3.AddChild(_printerSoundsCheck);
+
+            _keyboardSoundsCheck = new CheckBox
+            {
+                Text = "Keyboard Keystroke Clicks (Beam-Spring & Model M)",
+                TooltipText = "Enable mechanical beam-spring and Model M buckling-spring keystroke clicks on terminals"
+            };
+            _keyboardSoundsCheck.Toggled += on => { if (!_syncing) { _draft.EnableKeyboardSounds = on; ApplyAudioOnly(true); } };
+            toggleRow3.AddChild(_keyboardSoundsCheck);
 
             var audioGrid = new GridContainer { Columns = 2 };
             audioGrid.AddThemeConstantOverride("h_separation", 12);
