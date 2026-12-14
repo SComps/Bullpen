@@ -83,9 +83,10 @@ $headers = @{
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-# 1. Remove ALL prior GitHub releases and their remote tags so only the most current release remains
+# 1. Remove prior app releases so only the most current release remains (preserve persistent demo-media release)
 $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100" -Headers $headers -Method Get
 foreach ($rel in $existing) {
+    if ($rel.tag_name -eq "demo-media") { continue }
     Write-Host "Deleting prior GitHub release '$($rel.tag_name)' (id=$($rel.id))..." -ForegroundColor Yellow
     Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/$($rel.id)" -Headers $headers -Method Delete | Out-Null
     try {
