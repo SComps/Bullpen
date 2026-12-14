@@ -154,8 +154,9 @@ namespace BullPen.NjeRje
                     Log("[NJE-TCP] No DLE ACK0 within 3.5s (direct TCPNJE mode); sending NCC 'I'...");
 
                 // 4. Send 41-byte NJE Initial Sign-On (NCC 'I') wrapped in a full TPB (DLE STX + BCB + FCS + NCCI + 0x00 + DLE ETB)
+                // BCB=0xA0 resets receiver's expected sequence to 0; next block after reset is 0x80 (seq 0) or use 0x80 directly.
                 byte[] nccI = BuildNccSignOnRecord(LocalNode, password, _negotiatedBufSize, isResponse: false);
-                byte[] signOnTtb = WrapTpbInTtb(new List<byte[]> { nccI }, bcb: 0xA0); // Reset BCB to 0
+                byte[] signOnTtb = WrapTpbInTtb(new List<byte[]> { nccI }, bcb: 0x80);
                 _txBcbSeq = 1;
                 await SendRawAsync(signOnTtb, linked.Token);
 
@@ -255,11 +256,12 @@ namespace BullPen.NjeRje
             {
                 CancellationToken ct = _cts?.Token ?? CancellationToken.None;
 
-                // 1. Request to Initiate SYSIN Stream 1 (RCB=0x90, SRCB=0x98)
+                // 1. Request to Initiate SYSIN Stream 1 (RCB=0x90, SRCB=0x98, SCB=0x00)
+                // Use BCB=0x90 (ignore BCB sequence) or normal BCB; 0x90 avoids any sequence drift after idle keepalives
                 _waitingPermStream = RcbSysin1;
                 _streamPermTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                byte[] reqInit = new byte[] { RcbReqInit, RcbSysin1 };
-                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { reqInit }, NextBcb()), ct);
+                byte[] reqInit = new byte[] { RcbReqInit, RcbSysin1, 0x00 };
+                await SendRawAsync(WrapTpbInTtb(new List<byte[]> { reqInit }, bcb: 0x90), ct);
                 Log($"[NJE-TCP] Requested SYSIN stream 1 (0x98) for {jobName}...");
 
                 var permWait = await Task.WhenAny(_streamPermTcs.Task, Task.Delay(2500, ct));
@@ -329,7 +331,7 @@ namespace BullPen.NjeRje
                 rec[1] = 0x00;
                 Buffer.BlockCopy(scb, 0, rec, 2, scb.Length);
 
-                byte[] ttb = WrapTpbInTtb(new List<byte[]> { rec }, NextBcb());
+                byte[] ttb = WrapTpbInTtb(new List<byte[]> { rec }, bcb: 0x90);
                 await SendRawAsync(ttb, _cts?.Token ?? CancellationToken.None);
                 Log($"[NJE-TCP] CMD -> {target}: {commandText.Trim()}");
                 return true;
@@ -491,12 +493,13 @@ namespace BullPen.NjeRje
                 }
 
                 // 2. Stream Control RCBs (0x90, 0xA0, 0xB0, 0xC0, 0xD0)
+                // In NJE BSC, these are 3 bytes: RCB, SRCB, 0x00 (or 2 bytes if at end of TPB)
                 if (rcb == RcbReqInit)
                 {
                     Log($"[NJE-TCP] Peer requested stream 0x{srcb:X2}; granting permission (0xA0).");
-                    byte[] perm = new byte[] { RcbPermInit, srcb };
-                    await SendRawAsync(WrapTpbInTtb(new List<byte[]> { perm }, NextBcb()), ct);
-                    recPos += 2;
+                    byte[] perm = new byte[] { RcbPermInit, srcb, 0x00 };
+                    await SendRawAsync(WrapTpbInTtb(new List<byte[]> { perm }, bcb: 0x90), ct);
+                    recPos += (recPos + 2 < end && buf[recPos + 2] == 0x00) ? 3 : 2;
                     continue;
                 }
                 if (rcb == RcbPermInit)
@@ -504,13 +507,13 @@ namespace BullPen.NjeRje
                     Log($"[NJE-TCP] Peer granted stream 0x{srcb:X2}.");
                     if (srcb == _waitingPermStream)
                         _streamPermTcs?.TrySetResult(true);
-                    recPos += 2;
+                    recPos += (recPos + 2 < end && buf[recPos + 2] == 0x00) ? 3 : 2;
                     continue;
                 }
                 if (rcb == RcbAckComp || rcb == RcbReady || rcb == RcbRecCancel)
                 {
                     Log($"[NJE-TCP] Stream control RCB=0x{rcb:X2} SRCB=0x{srcb:X2}.");
-                    recPos += 2;
+                    recPos += (recPos + 2 < end && buf[recPos + 2] == 0x00) ? 3 : 2;
                     continue;
                 }
 
@@ -596,7 +599,8 @@ namespace BullPen.NjeRje
                     continue;
                 }
 
-                // Unknown RCB — stop parsing this TPB safely
+                // Unknown RCB — log hex and stop parsing this TPB safely
+                Log($"[NJE-TCP] Unhandled RCB=0x{rcb:X2} SRCB=0x{srcb:X2} ({end - recPos} B remaining).");
                 break;
             }
         }
@@ -609,19 +613,20 @@ namespace BullPen.NjeRje
             _inOriginUser = "SYSTEM";
             _inClass = "A";
 
-            // General section starts after 4-byte NJH header + 4-byte section header
-            if (len >= 56)
+            // General section starts after 4-byte NJH prefix (s = offset + 4)
+            // NJHGJNAM (+0x18), NJHGUSID (+0x20), NJHGORGN (+0x40)
+            if (len >= 76)
             {
                 int baseOff = offset + 4;
                 int jobNo = (buf[baseOff + 4] << 8) | buf[baseOff + 5];
                 if (jobNo > 0) _inJobId = $"JOB{jobNo:00000}";
                 char cls = EbcdicCodec.ToAscii(buf[baseOff + 6]);
                 if (char.IsLetterOrDigit(cls)) _inClass = cls.ToString();
-                string jn = EbcdicCodec.Decode(buf, baseOff + 24, 8).Trim();
+                string jn = EbcdicCodec.Decode(buf, baseOff + 0x18, 8).Trim();
                 if (!string.IsNullOrWhiteSpace(jn)) _inJobName = jn;
-                string usr = EbcdicCodec.Decode(buf, baseOff + 32, 8).Trim();
+                string usr = EbcdicCodec.Decode(buf, baseOff + 0x20, 8).Trim();
                 if (!string.IsNullOrWhiteSpace(usr)) _inOriginUser = usr;
-                string onode = EbcdicCodec.Decode(buf, baseOff + 40, 8).Trim();
+                string onode = EbcdicCodec.Decode(buf, baseOff + 0x40, 8).Trim();
                 if (!string.IsNullOrWhiteSpace(onode)) _inOriginNode = onode;
             }
         }
@@ -674,7 +679,7 @@ namespace BullPen.NjeRje
             {
                 if (chunk.Count > 0 && chunkBytes + rec.Length > maxTpbPayload)
                 {
-                    await SendRawAsync(WrapTpbInTtb(chunk, NextBcb()), ct);
+                    await SendRawAsync(WrapTpbInTtb(chunk, bcb: 0x90), ct);
                     chunk.Clear();
                     chunkBytes = 0;
                 }
@@ -682,7 +687,7 @@ namespace BullPen.NjeRje
                 chunkBytes += rec.Length;
             }
             if (chunk.Count > 0)
-                await SendRawAsync(WrapTpbInTtb(chunk, NextBcb()), ct);
+                await SendRawAsync(WrapTpbInTtb(chunk, bcb: 0x90), ct);
         }
 
         private async Task SendRawAsync(byte[] data, CancellationToken ct)
@@ -750,23 +755,56 @@ namespace BullPen.NjeRje
 
         public static byte[] BuildJobHeaderRecord(string jobName, int jobNo, string origNode, string origUser, string destNode)
         {
-            // Compact NJHG (Job Header General Section), SCB-encoded for SYSIN Stream 1 (0x98)
-            var raw = new byte[4 + 64];
-            int totalHdrLen = raw.Length;
+            // Standard IBM NJE Job Header (NJH prefix 4 B + NJHG General Section 208 B = 212 B / 0x00D4)
+            // Verified against IBM SA22-7539 / NJE38:
+            //   NJHGJNAM = +0x18 (24), NJHGUSID = +0x20 (32), NJHGORGN = +0x40 (64),
+            //   NJHGXEQN = +0x50 (80), NJHGPRTN = +0x60 (96), NJHGPUNN = +0x70 (112)
+            const int sectionLen = 208; // 0x00D0
+            const int totalHdrLen = 4 + sectionLen; // 212 = 0x00D4
+            var raw = new byte[totalHdrLen];
+
+            // 4-byte NJH prefix
             raw[0] = (byte)((totalHdrLen >> 8) & 0xFF);
             raw[1] = (byte)(totalHdrLen & 0xFF);
-            raw[2] = 0x00; raw[3] = 0x00;
+            raw[2] = 0x00; // flags
+            raw[3] = 0x00; // sequence
+
+            // NJHG General Section (starts at s = 4)
             int s = 4;
-            raw[s + 0] = 0x00; raw[s + 1] = 64; // Section length
-            raw[s + 2] = 0x00; raw[s + 3] = 0x00; // General section ID
-            raw[s + 4] = (byte)((jobNo >> 8) & 0xFF);
+            raw[s + 0] = (byte)((sectionLen >> 8) & 0xFF);
+            raw[s + 1] = (byte)(sectionLen & 0xFF);
+            raw[s + 2] = 0x00; // General section type
+            raw[s + 3] = 0x00; // General section modifier
+            raw[s + 4] = (byte)((jobNo >> 8) & 0xFF); // NJHGJID
             raw[s + 5] = (byte)(jobNo & 0xFF);
-            raw[s + 6] = EbcdicCodec.ToEbcdic('A'); // Class A
-            raw[s + 7] = 0x09; // Priority
-            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(jobName, 8), 0, raw, s + 24, 8);
-            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origUser, 8), 0, raw, s + 32, 8);
-            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origNode, 8), 0, raw, s + 40, 8);
-            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(destNode, 8), 0, raw, s + 48, 8);
+            raw[s + 6] = EbcdicCodec.ToEbcdic('A');   // NJHGCLAS
+            raw[s + 7] = 0x09;                        // NJHGPRIO
+            raw[s + 8] = 0x00;                        // NJHGFLG1
+            raw[s + 9] = 0x01;                        // NJHGJCPY (1 copy)
+
+            // Fill character fields with EBCDIC spaces (0x40)
+            byte[] sp8 = EbcdicCodec.EncodeFixed("", 8);
+            byte[] sp20 = EbcdicCodec.EncodeFixed("", 20);
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x10, 8); // NJHGPASS
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(jobName, 8), 0, raw, s + 0x18, 8);  // NJHGJNAM (+24)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origUser, 8), 0, raw, s + 0x20, 8); // NJHGUSID (+32)
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x28, 8); // NJHGPASS/ACCT
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x30, 8); // NJHGNPAS
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x38, 8); // NJHGETOD/etc
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origNode, 8), 0, raw, s + 0x40, 8); // NJHGORGN (+64)
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x48, 8);                                  // NJHGORGR (+72)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(destNode, 8), 0, raw, s + 0x50, 8); // NJHGXEQN (+80)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origUser, 8), 0, raw, s + 0x58, 8); // NJHGXEQU (+88)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origNode, 8), 0, raw, s + 0x60, 8); // NJHGPRTN (+96 -> return SYSOUT here!)
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x68, 8);                                  // NJHGPRTR (+104)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origNode, 8), 0, raw, s + 0x70, 8); // NJHGPUNN (+112)
+            Buffer.BlockCopy(sp8, 0, raw, s + 0x78, 8);                                  // NJHGPUNR (+120)
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed("STD", 8), 0, raw, s + 0x80, 8);    // NJHGFORM (+128)
+            Buffer.BlockCopy(sp20, 0, raw, s + 0x94, 20);                                // NJHGPRGN (+148)
+            Buffer.BlockCopy(sp8, 0, raw, s + 0xA8, 8);                                  // NJHGROOM
+            Buffer.BlockCopy(sp8, 0, raw, s + 0xB0, 8);                                  // NJHGDEPT
+            Buffer.BlockCopy(sp8, 0, raw, s + 0xB8, 8);                                  // NJHGBLDG
+            Buffer.BlockCopy(EbcdicCodec.EncodeFixed(origUser, 8), 0, raw, s + 0xC0, 8); // NJHGNTFY
 
             byte[] scb = EncodeScb(raw);
             var rec = new byte[2 + scb.Length];
@@ -778,13 +816,18 @@ namespace BullPen.NjeRje
 
         public static byte[] BuildJobTrailerRecord(int cardCount)
         {
-            var raw = new byte[4 + 24];
-            raw[0] = 0x00; raw[1] = 28;
-            raw[4] = 0x00; raw[5] = 24;
-            raw[12] = (byte)((cardCount >> 24) & 0xFF);
-            raw[13] = (byte)((cardCount >> 16) & 0xFF);
-            raw[14] = (byte)((cardCount >> 8) & 0xFF);
-            raw[15] = (byte)(cardCount & 0xFF);
+            const int sectionLen = 48; // 0x0030
+            const int totalTrlLen = 4 + sectionLen; // 52 = 0x0034
+            var raw = new byte[totalTrlLen];
+            raw[0] = (byte)((totalTrlLen >> 8) & 0xFF);
+            raw[1] = (byte)(totalTrlLen & 0xFF);
+            raw[4] = (byte)((sectionLen >> 8) & 0xFF);
+            raw[5] = (byte)(sectionLen & 0xFF);
+            // NJTGACNT (actual record count) at general section +16 (raw +20)
+            raw[20] = (byte)((cardCount >> 24) & 0xFF);
+            raw[21] = (byte)((cardCount >> 16) & 0xFF);
+            raw[22] = (byte)((cardCount >> 8) & 0xFF);
+            raw[23] = (byte)(cardCount & 0xFF);
 
             byte[] scb = EncodeScb(raw);
             var rec = new byte[2 + scb.Length];
