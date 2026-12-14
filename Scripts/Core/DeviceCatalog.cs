@@ -48,7 +48,8 @@ namespace BullPen.Core
         PaperBoxes,
         CoffeeStation,
         Bookshelf,
-        ConferenceTable
+        ConferenceTable,
+        NjeRjeStation
     }
 
     /// <summary>
@@ -639,6 +640,21 @@ namespace BullPen.Core
                 MapColor = new Color(0.50f, 0.30f, 0.20f, 0.95f),
                 DefaultCuuPrefix = "CF",
                 Description = "Large polished walnut conference table surrounded by 8 plush executive leather swivel armchairs, speakerphone, and meeting pads."
+            },
+            new DeviceCatalogEntry
+            {
+                ModelType = DeviceModelType.NjeRjeStation,
+                Key = "NjeRje",
+                DisplayName = "IBM NJE/RJE Communications Station",
+                ShortLabel = "NJE/RJE",
+                Category = DeviceCategory.CardEquipment,
+                WidthMeters = 1.72f,
+                DepthMeters = 0.86f,
+                HeightMeters = 1.24f,
+                TeleportStandOffMeters = 1.55f,
+                MapColor = new Color(0.16f, 0.72f, 0.82f, 0.96f),
+                DefaultCuuPrefix = "NJE",
+                Description = "Remote Job Entry & NJE telecom operator desk with CRT console, IBM 3865 modem controller (live TX/RX/Carrier LEDs), desktop card hopper, and tabletop greenbar printer. Supports TCP/IP NJE (VMNET:175) & BSC 3780 RJE (Hercules 2703)."
             }
         };
 

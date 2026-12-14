@@ -32,8 +32,11 @@ namespace BullPen.Core
         public string Host { get; set; } = "127.0.0.1";
         public int Port { get; set; } = 3270;
         public string LuName { get; set; } = "";
-        public string PrinterProtocol { get; set; } = "RawTcp"; // "RawTcp" or "Tn3270E"
+        public string PrinterProtocol { get; set; } = "RawTcp"; // "RawTcp", "Tn3270E", "NjeTcp", or "RjeBsc3780"
         public string TerminalModel { get; set; } = "Mod2";     // "Mod2", "Mod3", "Mod4", "Mod5"
+        public string NjeLocalNode { get; set; } = "BULLPEN";   // Local NJE node name or RJE REMOTE# ID
+        public string NjeRemoteNode { get; set; } = "MVS38J";   // Partner NJE node name
+        public string NjePassword { get; set; } = "";           // Optional NJE/RJE sign-on password
         public bool AutoConnect { get; set; } = false;
     }
 
@@ -107,6 +110,15 @@ namespace BullPen.Core
             else if (entry.ModelType == DeviceModelType.Keypunch029)
             {
                 rec.Port = 0;
+                rec.AutoConnect = false;
+            }
+            else if (entry.ModelType == DeviceModelType.NjeRjeStation)
+            {
+                rec.PrinterProtocol = "NjeTcp";
+                rec.Port = 175;
+                rec.NjeLocalNode = "BULLPEN";
+                rec.NjeRemoteNode = "MVS38J";
+                rec.NjePassword = "";
                 rec.AutoConnect = false;
             }
             else

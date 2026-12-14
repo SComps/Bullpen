@@ -21,6 +21,7 @@ namespace BullPen.Devices
         public PrinterRuntime Printer { get; private set; }
         public Keypunch029Runtime Keypunch { get; private set; }
         public CardReader3505Runtime CardReader { get; private set; }
+        public NjeRjeRuntime NjeRje { get; private set; }
         public LightingFixtureRuntime Lighting { get; private set; }
 
         private string _builtModelKey = "";
@@ -32,13 +33,15 @@ namespace BullPen.Devices
             (Terminal != null && Terminal.IsConnected) ||
             (VtTerminal != null && VtTerminal.IsConnected) ||
             (Hardcopy != null && Hardcopy.IsConnected) ||
-            (Printer != null && Printer.IsConnected);
+            (Printer != null && Printer.IsConnected) ||
+            (NjeRje != null && NjeRje.IsConnected);
 
         public bool IsConnecting =>
             (Terminal != null && Terminal.IsConnecting) ||
             (VtTerminal != null && VtTerminal.IsConnecting) ||
             (Hardcopy != null && Hardcopy.IsConnecting) ||
             (Printer != null && Printer.IsConnecting) ||
+            (NjeRje != null && NjeRje.IsConnecting) ||
             (CardReader != null && CardReader.IsSending);
 
         public string ConnectionStatusText =>
@@ -49,8 +52,9 @@ namespace BullPen.Devices
             : (VtTerminal != null ? VtTerminal.StatusText
             : (Hardcopy != null ? Hardcopy.StatusText
             : (Printer != null ? Printer.StatusText
+            : (NjeRje != null ? NjeRje.StatusText
             : (CardReader != null ? CardReader.StatusText
-            : (Keypunch != null ? Keypunch.StatusText : "Ready"))))))));
+            : (Keypunch != null ? Keypunch.StatusText : "Ready")))))))));
 
         public void Initialize(PlacedDeviceRecord record, DeviceMaterialPalette palette)
         {
@@ -123,6 +127,7 @@ namespace BullPen.Devices
                 if (keep != "printer") { Printer?.Dispose(); Printer = null; }
                 if (keep != "keypunch") { Keypunch?.Dispose(); Keypunch = null; }
                 if (keep != "reader") { CardReader?.Dispose(); CardReader = null; }
+                if (keep != "njerje") { NjeRje?.Dispose(); NjeRje = null; }
                 if (keep != "lighting") { Lighting?.Dispose(); Lighting = null; }
             }
 
@@ -179,6 +184,11 @@ namespace BullPen.Devices
                 ClearAllExcept("reader");
                 CardReader ??= new CardReader3505Runtime();
             }
+            else if (CatalogEntry.ModelType == DeviceModelType.NjeRjeStation)
+            {
+                ClearAllExcept("njerje");
+                NjeRje ??= new NjeRjeRuntime();
+            }
             else
             {
                 ClearAllExcept("printer");
@@ -194,6 +204,7 @@ namespace BullPen.Devices
             else if (Printer != null) Printer.BindVisuals(VisualRoot, Data, CatalogEntry);
             else if (Keypunch != null) Keypunch.BindVisuals(VisualRoot);
             else if (CardReader != null) CardReader.BindVisuals(VisualRoot);
+            else if (NjeRje != null) NjeRje.BindVisuals(VisualRoot, Data);
             else if (Lighting != null) Lighting.BindVisuals(VisualRoot);
         }
 
@@ -203,6 +214,7 @@ namespace BullPen.Devices
             if (VtTerminal != null) return await VtTerminal.ConnectAsync(Data);
             if (Hardcopy != null) return await Hardcopy.ConnectAsync(Data);
             if (Printer != null) return await Printer.ConnectAsync(Data);
+            if (NjeRje != null) return await NjeRje.ConnectAsync(Data);
             return false;
         }
 
@@ -212,6 +224,7 @@ namespace BullPen.Devices
             VtTerminal?.Disconnect();
             Hardcopy?.Disconnect();
             Printer?.Disconnect();
+            NjeRje?.Disconnect();
         }
 
         public override void _Process(double delta)
@@ -222,12 +235,14 @@ namespace BullPen.Devices
             else if (Printer != null) Printer.Tick(delta);
             else if (Keypunch != null) Keypunch.Tick(delta);
             else if (CardReader != null) CardReader.Tick(delta);
+            else if (NjeRje != null) NjeRje.Tick(delta);
             else if (Lighting != null) Lighting.Tick(delta);
         }
 
         public override void _ExitTree()
         {
             Terminal?.Dispose(); Terminal = null;
+            NjeRje?.Dispose(); NjeRje = null;
             VtTerminal?.Dispose(); VtTerminal = null;
             Hardcopy?.Dispose(); Hardcopy = null;
             Printer?.Dispose(); Printer = null;

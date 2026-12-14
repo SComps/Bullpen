@@ -263,7 +263,20 @@ namespace BullPen
                 }
                 GD.Print($"[SELF-TEST] Overhead PA clips ({paClips.Count}), Ambient Room Hum, Wall Clock, 5 Office Props, and {RoomLayoutData.RoomPresets.Length} Room Presets verified.");
 
-                GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505 + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
+                // Verify NJE (VMNET TCP/IP) and RJE (BSC 3780) wire codecs & framing
+                var njeOpen = BullPen.NjeRje.NjeTcpClient.BuildOpenControlRecord("BULLPEN", new byte[] { 127, 0, 0, 1 }, "MVS38J", new byte[] { 127, 0, 0, 1 });
+                if (njeOpen.Length != 33 || BullPen.NjeRje.EbcdicCodec.Decode(njeOpen, 0, 8).Trim() != "OPEN")
+                    throw new Exception("NJE OPEN control record verification failed.");
+                var sampleEb = BullPen.NjeRje.EbcdicCodec.EncodeFixed("//BPJOB01 JOB (001),'TEST'", 80, upper: false);
+                var scbRoundTrip = BullPen.NjeRje.NjeTcpClient.DecodeScb(BullPen.NjeRje.NjeTcpClient.EncodeScb(sampleEb), 0, 256);
+                if (BullPen.NjeRje.EbcdicCodec.Decode(scbRoundTrip).TrimEnd() != "//BPJOB01 JOB (001),'TEST'")
+                    throw new Exception("NJE SCB RLE encode/decode round-trip failed.");
+                var bscFrame = BullPen.NjeRje.RjeBsc3780Client.BuildTextFrame(BullPen.NjeRje.EbcdicCodec.Encode("/*SIGNON REMOTE1"), isLast: true);
+                if (bscFrame.Length < 10 || bscFrame[0] != BullPen.NjeRje.RjeBsc3780Client.SYN || bscFrame[2] != BullPen.NjeRje.RjeBsc3780Client.STX)
+                    throw new Exception("BSC 3780 frame builder verification failed.");
+                GD.Print("[SELF-TEST] NJE/RJE dual-protocol engine (TCP/IP NJE VMNET + BSC 3780 RJE) verified.");
+
+                GD.Print($"[SELF-TEST] PASS — Verified Bullpen splash, portable profiles under executable, direct-to-room startup, logical room layout, all {DeviceCatalog.Entries.Length} device models (IBM 3270/Printers/029/3505/NJE-RJE + DEC VT100/VT220/DECwriter III/ASR-33), fine OBB rotation & grid snap, gamepad helper, TN3270/VT220/Hardcopy/Paper-Tape TCP/IP, Raw TCP & TN3270E printers + PDF export, and graphics settings.");
                 Callable.From(() => GetTree().Quit(0)).CallDeferred();
                 }
                 finally

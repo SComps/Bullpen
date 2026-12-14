@@ -113,6 +113,9 @@ namespace BullPen.Devices
                 case DeviceModelType.ConferenceTable:
                     BuildConferenceTable(visualRoot, p);
                     break;
+                case DeviceModelType.NjeRjeStation:
+                    BuildNjeRjeStation(visualRoot, p);
+                    break;
                 default:
                     BuildTerminal3279(visualRoot, p);
                     break;
@@ -3088,6 +3091,73 @@ namespace BullPen.Devices
 
             AddComfyChair("Chair_W", new Vector3(-1.46f, 0f, 0.0f), 92f);
             AddComfyChair("Chair_E", new Vector3(1.46f, 0f, 0.0f), -88f);
+        }
+
+        // =====================================================================
+        // 17. IBM NJE/RJE COMMUNICATIONS CONSOLE STATION (CRT + MODEM + CARD HOPPER + TABLETOP GREENBAR PRINTER)
+        // =====================================================================
+        private static void BuildNjeRjeStation(Node3D vis, DeviceMaterialPalette p)
+        {
+            var matDesk = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.72f, 0.65f), null, 0.12f, 0.45f);
+            var matSteel = DeviceMaterialPalette.MakeLit(new Color(0.24f, 0.27f, 0.31f), null, 0.55f, 0.48f);
+            var matIbmBlue = DeviceMaterialPalette.MakeLit(new Color(0.14f, 0.38f, 0.64f), null, 0.22f, 0.55f);
+            var matCrtGlow = DeviceMaterialPalette.MakeEmissive(
+                new Color(0.05f, 0.20f, 0.12f),
+                new Color(0.16f, 0.85f, 0.48f),
+                0.78f);
+            var matPaper = DeviceMaterialPalette.MakeLit(new Color(0.93f, 0.96f, 0.91f), null, 0.0f, 0.18f);
+            var matGreenBar = DeviceMaterialPalette.MakeLit(new Color(0.76f, 0.90f, 0.78f), null, 0.0f, 0.16f);
+
+            // Wide steel communications desk (1.68m x 0.82m, top at y = 0.74m)
+            CreateBox("DeskTop", vis, new Vector3(0f, 0.725f, 0f), new Vector3(1.68f, 0.036f, 0.82f), matDesk);
+            CreateBox("DeskModesty", vis, new Vector3(0f, 0.46f, -0.36f), new Vector3(1.56f, 0.48f, 0.03f), matSteel);
+            CreateBox("DeskLegL", vis, new Vector3(-0.78f, 0.355f, 0f), new Vector3(0.05f, 0.71f, 0.74f), matSteel);
+            CreateBox("DeskLegR", vis, new Vector3(0.78f, 0.355f, 0f), new Vector3(0.05f, 0.71f, 0.74f), matSteel);
+            CreateBox("DeskPedestalL", vis, new Vector3(-0.58f, 0.37f, 0.02f), new Vector3(0.36f, 0.64f, 0.66f), matSteel);
+            CreateBox("DeskDrawer1", vis, new Vector3(-0.58f, 0.54f, 0.355f), new Vector3(0.32f, 0.14f, 0.014f), p.OffWhite);
+            CreateBox("DeskDrawer2", vis, new Vector3(-0.58f, 0.34f, 0.355f), new Vector3(0.32f, 0.22f, 0.014f), p.OffWhite);
+
+            // LEFT-CENTER: IBM 3865 / 3780 Telecom Modem & Line Controller (x = -0.50m)
+            CreateBox("ModemChassis", vis, new Vector3(-0.50f, 0.845f, -0.10f), new Vector3(0.46f, 0.20f, 0.42f), p.OffWhite);
+            CreateBox("ModemStripe", vis, new Vector3(-0.50f, 0.935f, 0.112f), new Vector3(0.45f, 0.034f, 0.008f), matIbmBlue);
+            CreateBox("ModemFace", vis, new Vector3(-0.50f, 0.835f, 0.111f), new Vector3(0.42f, 0.13f, 0.008f), p.Charcoal);
+            // Live status LEDs bound by NjeRjeRuntime (Carrier, Sync, TX, RX)
+            CreateBox("LedCarrier", vis, new Vector3(-0.65f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
+            CreateBox("LedSync", vis, new Vector3(-0.58f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
+            CreateBox("LedTx", vis, new Vector3(-0.51f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
+            CreateBox("LedRx", vis, new Vector3(-0.44f, 0.855f, 0.118f), new Vector3(0.024f, 0.018f, 0.008f), p.Charcoal);
+
+            // Compact desktop JCL card hopper sitting beside modem (x = -0.52m, z = 0.24m)
+            CreateBox("CardHopperBase", vis, new Vector3(-0.52f, 0.775f, 0.24f), new Vector3(0.26f, 0.065f, 0.14f), p.Charcoal);
+            CreateBox("CardDeckStack", vis, new Vector3(-0.52f, 0.825f, 0.24f), new Vector3(0.185f, 0.045f, 0.088f), p.ManilaCard);
+
+            // CENTER: Operator Status CRT & Keyboard (x = -0.02m)
+            CreateBox("ConsoleBase", vis, new Vector3(-0.02f, 0.775f, -0.08f), new Vector3(0.36f, 0.06f, 0.34f), p.OffWhite);
+            CreateBox("ConsoleMonitor", vis, new Vector3(-0.02f, 0.99f, -0.10f), new Vector3(0.42f, 0.36f, 0.38f), p.OffWhite);
+            CreateBox("ConsoleBezel", vis, new Vector3(-0.02f, 0.99f, 0.092f), new Vector3(0.37f, 0.30f, 0.014f), p.Charcoal);
+            CreateBox("ConsoleScreen", vis, new Vector3(-0.02f, 0.995f, 0.100f), new Vector3(0.32f, 0.24f, 0.006f), matCrtGlow);
+            CreateBox("ConsoleKeyboard", vis, new Vector3(-0.02f, 0.768f, 0.23f), new Vector3(0.44f, 0.042f, 0.17f), p.OffWhite, new Vector3(8f, 0f, 0f));
+            CreateBox("ConsoleKeybed", vis, new Vector3(-0.02f, 0.790f, 0.23f), new Vector3(0.40f, 0.014f, 0.13f), p.Charcoal, new Vector3(8f, 0f, 0f));
+
+            // RIGHT: Dedicated Tabletop Tractor-Feed Greenbar SYSOUT Printer (x = +0.54m)
+            CreateBox("MiniPrtBody", vis, new Vector3(0.54f, 0.835f, -0.04f), new Vector3(0.52f, 0.18f, 0.42f), p.OffWhite);
+            CreateBox("MiniPrtAccent", vis, new Vector3(0.54f, 0.928f, 0.155f), new Vector3(0.50f, 0.022f, 0.025f), matIbmBlue);
+            CreateBox("MiniPrtSlot", vis, new Vector3(0.54f, 0.930f, -0.02f), new Vector3(0.42f, 0.018f, 0.14f), p.Charcoal);
+            CreateBox("MiniPrtCover", vis, new Vector3(0.54f, 0.965f, 0.08f), new Vector3(0.46f, 0.055f, 0.12f), p.ClearAcrylic, new Vector3(-18f, 0f, 0f));
+
+            // Animated print head inside tabletop printer slot
+            var head = new Node3D { Name = "DotMatrixPrintHead", Position = new Vector3(0.54f, 0.945f, -0.02f) };
+            vis.AddChild(head);
+            CreateBox("HeadCarriage", head, Vector3.Zero, new Vector3(0.055f, 0.040f, 0.048f), p.Charcoal);
+
+            // Animated greenbar SYSOUT output stack behind tabletop printer
+            var stack = new Node3D { Name = "GreenbarStack", Position = new Vector3(0.54f, 0.765f, -0.28f) };
+            vis.AddChild(stack);
+            CreateBox("PaperBase", stack, Vector3.Zero, new Vector3(0.38f, 0.035f, 0.22f), matPaper);
+            for (int b = 0; b < 3; b++)
+                CreateBox($"GreenStripe_{b}", stack, new Vector3(0f, 0.0185f, -0.07f + b * 0.07f), new Vector3(0.375f, 0.002f, 0.028f), matGreenBar);
+            // Paper sheet feeding out of tractor slot onto stack
+            CreateBox("PaperFeedSheet", vis, new Vector3(0.54f, 0.875f, -0.18f), new Vector3(0.37f, 0.18f, 0.006f), matPaper, new Vector3(34f, 0f, 0f));
         }
 
         private static MeshInstance3D CreateBox(string name, Node3D parent, Vector3 pos, Vector3 size, StandardMaterial3D mat, Vector3 rotDeg)

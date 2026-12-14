@@ -47,6 +47,7 @@ namespace BullPen.UI
         private PrinterSessionModal _printerModal;
         private Keypunch029Modal _keypunchModal;
         private CardReader3505Modal _cardReaderModal;
+        private NjeRjeStationModal _njeRjeModal;
         private BookshelfDocumentsModal _bookshelfModal;
         private PanelContainer _exitConfirmDialog;
         private PanelContainer _topBar;
@@ -253,6 +254,11 @@ namespace BullPen.UI
             _cardReaderModal.Initialize(_roomManager);
             _cardReaderModal.CloseRequested += CloseAllModals;
             _rootUi.AddChild(_cardReaderModal);
+
+            _njeRjeModal = new NjeRjeStationModal { Visible = false };
+            _njeRjeModal.Initialize(_roomManager);
+            _njeRjeModal.CloseRequested += CloseAllModals;
+            _rootUi.AddChild(_njeRjeModal);
 
             _bookshelfModal = new BookshelfDocumentsModal { Name = "BookshelfDocumentsModal" };
             _bookshelfModal.Initialize();
@@ -804,6 +810,7 @@ namespace BullPen.UI
             _printerModal.Visible = false;
             if (_keypunchModal != null) _keypunchModal.Visible = false;
             if (_cardReaderModal != null) _cardReaderModal.Visible = false;
+            if (_njeRjeModal != null) _njeRjeModal.Visible = false;
             if (_bookshelfModal != null) _bookshelfModal.Visible = false;
             _setupDialog.OpenTab(tabIdx);
             SyncModalState();
@@ -860,6 +867,7 @@ namespace BullPen.UI
                 _printerModal.Visible = false;
                 if (_keypunchModal != null) _keypunchModal.Visible = false;
                 if (_cardReaderModal != null) _cardReaderModal.Visible = false;
+                if (_njeRjeModal != null) _njeRjeModal.Visible = false;
                 _bookshelfModal?.OpenLibrary();
                 SyncModalState();
                 return;
@@ -882,6 +890,7 @@ namespace BullPen.UI
             _printerModal.Visible = false;
             if (_keypunchModal != null) _keypunchModal.Visible = false;
             if (_cardReaderModal != null) _cardReaderModal.Visible = false;
+            if (_njeRjeModal != null) _njeRjeModal.Visible = false;
             if (_bookshelfModal != null) _bookshelfModal.Visible = false;
 
             if (node.VtTerminal != null)
@@ -904,6 +913,10 @@ namespace BullPen.UI
             {
                 _cardReaderModal.OpenForDevice(node);
             }
+            else if (node.CatalogEntry.ModelType == DeviceModelType.NjeRjeStation)
+            {
+                _njeRjeModal.OpenForDevice(node);
+            }
             else
             {
                 _printerModal.OpenForDevice(node);
@@ -922,6 +935,7 @@ namespace BullPen.UI
             _printerModal.Visible = false;
             if (_keypunchModal != null) _keypunchModal.Visible = false;
             if (_cardReaderModal != null) _cardReaderModal.Visible = false;
+            if (_njeRjeModal != null) _njeRjeModal.Visible = false;
             if (_bookshelfModal != null) _bookshelfModal.Visible = false;
             if (_exitConfirmDialog != null) _exitConfirmDialog.Visible = false;
             SyncModalState();
@@ -938,6 +952,7 @@ namespace BullPen.UI
             (_printerModal != null && _printerModal.Visible) ||
             (_keypunchModal != null && _keypunchModal.Visible) ||
             (_cardReaderModal != null && _cardReaderModal.Visible) ||
+            (_njeRjeModal != null && _njeRjeModal.Visible) ||
             (_bookshelfModal != null && _bookshelfModal.Visible) ||
             (_exitConfirmDialog != null && _exitConfirmDialog.Visible);
 

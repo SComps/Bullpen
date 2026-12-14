@@ -105,6 +105,10 @@ $docsSrcDir = Join-Path $ProjectRoot "Documents"
 if (Test-Path $docsSrcDir) {
     Get-ChildItem -Path $docsSrcDir -Force | Copy-Item -Destination $docsOutDir -Recurse -Force
 }
+$packagedDocsDir = Join-Path $PSScriptRoot "Docs"
+if (Test-Path $packagedDocsDir) {
+    Get-ChildItem -Path $packagedDocsDir -File | Copy-Item -Destination $docsOutDir -Force
+}
 $docsReadme = @"
 BullPen Reference Manuals Library
 =================================
