@@ -4,8 +4,11 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>BullPen</RootNamespace>
     <AssemblyName>BullPen</AssemblyName>
-    <Version>1.0.0.044</Version>
+    <Version>1.0.0.045</Version>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
 </Project>

@@ -1017,21 +1017,14 @@ namespace BullPen.UI
                             entry.ModelType == DeviceModelType.TerminalVt220 ||
                             entry.ModelType == DeviceModelType.TerminalDasherD2;
                 bool isHardcopy = entry.Category == DeviceCategory.HardcopyTerminal;
-                if (isVt)
+                if (isVt || isHardcopy)
                 {
-                    extraOpt.AddItem(entry.ModelType == DeviceModelType.TerminalDasherD2
-                        ? "Telnet / TCP (Dasher D2)"
-                        : "Telnet / Raw TCP (VT)");
-                    extraOpt.Selected = 0;
-                    extraOpt.Disabled = true;
-                    luEdit.Editable = false;
-                }
-                else if (isHardcopy)
-                {
-                    extraOpt.AddItem(entry.ModelType == DeviceModelType.TeletypeAsr33 ? "Telnet TTY (80-Col + Tape)" : "Telnet TTY (132-Col)");
-                    extraOpt.Selected = 0;
-                    extraOpt.Disabled = true;
-                    luEdit.Editable = false;
+                    extraOpt.AddItem("Telnet / Raw TCP");
+                    extraOpt.AddItem("SSH");
+                    extraOpt.Selected = rec.UseSsh ? 1 : 0;
+                    luEdit.PlaceholderText = "SSH User";
+                    luEdit.Text = rec.SshUsername ?? "";
+                    luEdit.Editable = rec.UseSsh;
                 }
                 else if (entry.Category == DeviceCategory.Terminal)
                 {
@@ -1060,13 +1053,27 @@ namespace BullPen.UI
                 void CommitRow()
                 {
                     if (_syncingUi) return;
+                    if (isVt || isHardcopy)
+                    {
+                        bool useSsh = extraOpt.Selected == 1;
+                        if (rec.UseSsh != useSsh)
+                        {
+                            rec.UseSsh = useSsh;
+                            if (useSsh && (int)portSpin.Value == 23)
+                                portSpin.Value = 22;
+                            else if (!useSsh && (int)portSpin.Value == 22)
+                                portSpin.Value = 23;
+                        }
+                        luEdit.Editable = useSsh;
+                        rec.SshUsername = luEdit.Text.Trim();
+                    }
                     string extra = entry.Category == DeviceCategory.Terminal
                         ? TerminalModelKeys[Mathf.Clamp(extraOpt.Selected, 0, TerminalModelKeys.Length - 1)]
                         : (extraOpt.Selected == 1 ? "Tn3270E" : "RawTcp");
                     _committingConnRow = true;
                     try
                     {
-                        _roomManager.UpdateDeviceConnection(devId, hostEdit.Text, (int)portSpin.Value, luEdit.Text, extra, autoChk.ButtonPressed);
+                        _roomManager.UpdateDeviceConnection(devId, hostEdit.Text, (int)portSpin.Value, (isVt || isHardcopy) ? "" : luEdit.Text, extra, autoChk.ButtonPressed);
                     }
                     finally
                     {
@@ -1318,7 +1325,7 @@ namespace BullPen.UI
             _selHostEdit.Editable = !isKeypunch && !isPartition;
             _selPortSpin.Editable = !isKeypunch && !isPartition;
             _selLuEdit.Editable = !isKeypunch && !isCardReader && !isVt && !isHardcopy && !isPartition;
-            _selExtraOpt.Disabled = isKeypunch || isCardReader || isVt || isHardcopy || isPartition;
+            _selExtraOpt.Disabled = isKeypunch || isCardReader || isPartition;
             _selAutoConnCheck.Disabled = isKeypunch || isCardReader || isPartition;
             _selConnectBtn.Visible = !isKeypunch && !isCardReader && !isPartition;
             _selOpenBtn.Visible = !isPartition;
@@ -1329,22 +1336,12 @@ namespace BullPen.UI
                 _selExtraOpt.AddItem(entry.FootprintParts != null ? "Hollow Cubicle (Open Interior)" : "Acoustic Partition Wall");
                 _selExtraOpt.Selected = 0;
             }
-            else if (isVt)
+            else if (isVt || isHardcopy)
             {
-                _selExtraOptLabel.Text = "Emulation:";
-                _selExtraOpt.AddItem(entry.ModelType switch
-                {
-                    DeviceModelType.TerminalVt220 => "DEC VT220 (Telnet/TCP)",
-                    DeviceModelType.TerminalDasherD2 => "DG Dasher D2 / 6053 (Telnet/TCP)",
-                    _ => "DEC VT100 (Telnet/TCP)"
-                });
-                _selExtraOpt.Selected = 0;
-            }
-            else if (isHardcopy)
-            {
-                _selExtraOptLabel.Text = "Mode:";
-                _selExtraOpt.AddItem(entry.ModelType == DeviceModelType.TeletypeAsr33 ? "80-Col TTY + Paper Tape" : "132-Col Printing Terminal");
-                _selExtraOpt.Selected = 0;
+                _selExtraOptLabel.Text = "Protocol:";
+                _selExtraOpt.AddItem("Telnet / Raw TCP");
+                _selExtraOpt.AddItem("SSH (Secure Shell)");
+                _selExtraOpt.Selected = rec.UseSsh ? 1 : 0;
             }
             else if (entry.Category == DeviceCategory.Terminal)
             {
@@ -1443,6 +1440,25 @@ namespace BullPen.UI
             var rec = _roomManager.FindRecord(_canvas.SelectedId);
             if (rec == null) return;
             var entry = DeviceCatalog.GetOrDefault(rec.ModelKey);
+
+            bool isVtOrHardcopy = entry.ModelType == DeviceModelType.TerminalVt100 ||
+                                  entry.ModelType == DeviceModelType.TerminalVt220 ||
+                                  entry.ModelType == DeviceModelType.TerminalDasherD2 ||
+                                  entry.Category == DeviceCategory.HardcopyTerminal;
+            if (isVtOrHardcopy)
+            {
+                bool useSsh = _selExtraOpt.Selected == 1;
+                if (rec.UseSsh != useSsh)
+                {
+                    rec.UseSsh = useSsh;
+                    _syncingUi = true;
+                    if (useSsh && (int)_selPortSpin.Value == 23)
+                        _selPortSpin.Value = 22;
+                    else if (!useSsh && (int)_selPortSpin.Value == 22)
+                        _selPortSpin.Value = 23;
+                    _syncingUi = false;
+                }
+            }
 
             string extra = entry.Category == DeviceCategory.Terminal
                 ? TerminalModelKeys[Mathf.Clamp(_selExtraOpt.Selected, 0, TerminalModelKeys.Length - 1)]

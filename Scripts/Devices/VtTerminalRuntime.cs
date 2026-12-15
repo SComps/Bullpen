@@ -20,6 +20,7 @@ namespace BullPen.Devices
         public bool IsConnected => Session.IsConnected;
         public bool IsConnecting => Session.IsConnecting;
         public string StatusText => Session.StatusMessage;
+        public string SessionSshPassword { get; set; } = "";
 
         private MeshInstance3D _screenMesh;
         private ShaderMaterial _screenMat;
@@ -100,8 +101,10 @@ namespace BullPen.Devices
         {
             if (rec == null) return false;
             string host = string.IsNullOrWhiteSpace(rec.Host) ? "127.0.0.1" : rec.Host.Trim();
-            int port = rec.Port > 0 ? rec.Port : 23;
-            bool ok = await Session.ConnectAsync(host, port);
+            int port = rec.Port > 0 ? rec.Port : (rec.UseSsh ? 22 : 23);
+            bool ok = rec.UseSsh
+                ? await Session.ConnectSshAsync(host, port, rec.SshUsername ?? "", SessionSshPassword ?? "", rec.SshKeyPath ?? "")
+                : await Session.ConnectAsync(host, port);
             _lastVersion = -1;
             if (ok)
                 CrtRenderer.Render(Session, _cursorVisible);

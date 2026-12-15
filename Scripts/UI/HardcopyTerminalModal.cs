@@ -25,8 +25,14 @@ namespace BullPen.UI
 
         private Label _titleLabel;
         private Label _statusLabel;
+        private OptionButton _protoOpt;
         private LineEdit _hostEdit;
         private LineEdit _portEdit;
+        private HBoxContainer _sshRow;
+        private LineEdit _sshUserEdit;
+        private LineEdit _sshPassEdit;
+        private LineEdit _sshKeyEdit;
+        private FileDialog _sshKeyDialog;
         private Button _connectBtn;
         private CheckBox _localModeChk;
         private CheckBox _localEchoChk;
@@ -111,13 +117,29 @@ namespace BullPen.UI
             connRow.AddThemeConstantOverride("separation", 6);
             root.AddChild(connRow);
 
+            _protoOpt = new OptionButton { CustomMinimumSize = new Vector2(82, 26), FocusMode = FocusModeEnum.None };
+            _protoOpt.AddItem("Telnet", 0);
+            _protoOpt.AddItem("SSH", 1);
+            _protoOpt.ItemSelected += idx =>
+            {
+                if (_syncingUi) return;
+                bool useSsh = _protoOpt.GetItemId((int)idx) == 1;
+                if (_sshRow != null) _sshRow.Visible = useSsh;
+                string curPort = _portEdit.Text.Trim();
+                if (useSsh && (curPort == "23" || string.IsNullOrEmpty(curPort)))
+                    _portEdit.Text = "22";
+                else if (!useSsh && (curPort == "22" || string.IsNullOrEmpty(curPort)))
+                    _portEdit.Text = "23";
+            };
+            connRow.AddChild(_protoOpt);
+
             connRow.AddChild(new Label { Text = "Host:" });
-            _hostEdit = new LineEdit { PlaceholderText = "127.0.0.1", CustomMinimumSize = new Vector2(150, 26) };
+            _hostEdit = new LineEdit { PlaceholderText = "127.0.0.1", CustomMinimumSize = new Vector2(140, 26) };
             _hostEdit.TextSubmitted += s => { _ = ToggleConnectAsync(); };
             connRow.AddChild(_hostEdit);
 
             connRow.AddChild(new Label { Text = "Port:" });
-            _portEdit = new LineEdit { Text = "23", CustomMinimumSize = new Vector2(64, 26) };
+            _portEdit = new LineEdit { Text = "23", CustomMinimumSize = new Vector2(56, 26) };
             _portEdit.TextSubmitted += s => { _ = ToggleConnectAsync(); };
             connRow.AddChild(_portEdit);
 
@@ -177,6 +199,57 @@ namespace BullPen.UI
             _tailBtn = new Button { Text = "Tail: ON", CustomMinimumSize = new Vector2(72, 24), FocusMode = FocusModeEnum.None };
             _tailBtn.Pressed += ScrollToTail;
             connRow.AddChild(_tailBtn);
+
+            // SSH Credentials Row (visible only when Protocol == SSH)
+            _sshRow = new HBoxContainer { Visible = false };
+            _sshRow.AddThemeConstantOverride("separation", 6);
+            root.AddChild(_sshRow);
+
+            _sshRow.AddChild(new Label { Text = "SSH User:" });
+            _sshUserEdit = new LineEdit { PlaceholderText = "username", CustomMinimumSize = new Vector2(140, 26) };
+            _sshUserEdit.TextSubmitted += s => { _ = ToggleConnectAsync(); };
+            _sshRow.AddChild(_sshUserEdit);
+
+            _sshRow.AddChild(new Label { Text = "Password:" });
+            _sshPassEdit = new LineEdit
+            {
+                PlaceholderText = "password / passphrase (session only)",
+                Secret = true,
+                CustomMinimumSize = new Vector2(180, 26)
+            };
+            _sshPassEdit.TextSubmitted += s => { _ = ToggleConnectAsync(); };
+            _sshRow.AddChild(_sshPassEdit);
+
+            _sshRow.AddChild(new Label { Text = "Key:" });
+            _sshKeyEdit = new LineEdit
+            {
+                PlaceholderText = "Optional — ~/.ssh/id_ed25519",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            _sshKeyEdit.TextSubmitted += s => { _ = ToggleConnectAsync(); };
+            _sshRow.AddChild(_sshKeyEdit);
+
+            var browseKeyBtn = new Button { Text = "Browse...", CustomMinimumSize = new Vector2(76, 26), FocusMode = FocusModeEnum.None };
+            browseKeyBtn.Pressed += () =>
+            {
+                if (_sshKeyDialog == null) return;
+                string sshDir = Path.Combine(
+                    System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".ssh");
+                if (Directory.Exists(sshDir))
+                    _sshKeyDialog.CurrentDir = sshDir;
+                _sshKeyDialog.PopupCentered(new Vector2I(620, 420));
+            };
+            _sshRow.AddChild(browseKeyBtn);
+
+            _sshKeyDialog = new FileDialog
+            {
+                Title = "Select SSH Private Key",
+                Access = FileDialog.AccessEnum.Filesystem,
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                UseNativeDialog = false
+            };
+            _sshKeyDialog.FileSelected += path => _sshKeyEdit.Text = path;
+            AddChild(_sshKeyDialog);
 
             // Column Ruler + Paper Roll / Fanfold View
             // The ruler always uses a plain system monospace; the paper view font is set
@@ -437,8 +510,15 @@ namespace BullPen.UI
             _titleLabel.Text = Tty.HasPaperTape
                 ? $"{_device.CatalogEntry.DisplayName}  (80-Col + 8-Channel Paper Tape)"
                 : $"{_device.CatalogEntry.DisplayName}  ({Tty.ColumnWidth}-Column Fanfold Printing Terminal)";
+            bool useSsh = _device.Data.UseSsh;
+            _protoOpt.Select(useSsh ? 1 : 0);
+            _sshRow.Visible = useSsh;
             _hostEdit.Text = string.IsNullOrWhiteSpace(_device.Data.Host) ? "127.0.0.1" : _device.Data.Host;
-            _portEdit.Text = (_device.Data.Port > 0 ? _device.Data.Port : 23).ToString();
+            int defaultPort = useSsh ? 22 : 23;
+            _portEdit.Text = (_device.Data.Port > 0 ? _device.Data.Port : defaultPort).ToString();
+            _sshUserEdit.Text = _device.Data.SshUsername ?? "";
+            _sshPassEdit.Text = Tty.SessionSshPassword ?? "";
+            _sshKeyEdit.Text = _device.Data.SshKeyPath ?? "";
 
             _localModeChk.ButtonPressed = Tty.LocalMode;
             _localEchoChk.ButtonPressed = Tty.LocalEcho;
@@ -528,18 +608,34 @@ namespace BullPen.UI
                 return;
             }
 
+            bool useSsh = _protoOpt != null && _protoOpt.GetSelectedId() == 1;
+            int defaultPort = useSsh ? 22 : 23;
+
             string host = _hostEdit.Text.Trim();
             if (string.IsNullOrEmpty(host)) host = "127.0.0.1";
             if (!int.TryParse(_portEdit.Text.Trim(), out int port) || port < 1 || port > 65535)
-                port = 23;
+                port = defaultPort;
 
+            _device.Data.UseSsh = useSsh;
             _device.Data.Host = host;
             _device.Data.Port = port;
+            if (useSsh)
+            {
+                _device.Data.SshUsername = _sshUserEdit.Text.Trim();
+                _device.Data.SshKeyPath = _sshKeyEdit.Text.Trim();
+                Tty.SessionSshPassword = _sshPassEdit.Text;
+            }
             _roomManager?.SaveActiveLayout();
+
+            _feedbackLabel.Text = useSsh
+                ? $"SSH connecting to {_device.Data.SshUsername}@{host}:{port}..."
+                : $"Connecting to {host}:{port}...";
 
             bool ok = await _device.ConnectAsync();
             _feedbackLabel.Text = ok
-                ? $"Connected to {host}:{port}. Type directly to transmit."
+                ? (useSsh
+                    ? $"SSH connected to {_device.Data.SshUsername}@{host}:{port}. Type directly to transmit."
+                    : $"Connected to {host}:{port}. Type directly to transmit.")
                 : Tty.StatusText;
 
             SyncStatus();

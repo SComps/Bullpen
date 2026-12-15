@@ -38,6 +38,9 @@ namespace BullPen.Core
         public string NjeLocalNode { get; set; } = "BULLPEN";   // Local NJE node name or RJE REMOTE# ID
         public string NjeRemoteNode { get; set; } = "MVS38J";   // Partner NJE node name
         public string NjePassword { get; set; } = "";           // Optional NJE/RJE sign-on password
+        public bool UseSsh { get; set; } = false;               // SSH transport for non-3270 terminals (VT100/VT220/Dasher D2/DECwriter III/ASR-33)
+        public string SshUsername { get; set; } = "";           // Saved SSH username (password is kept in memory only)
+        public string SshKeyPath { get; set; } = "";            // Optional SSH private key path
         public bool AutoConnect { get; set; } = false;
     }
 
@@ -653,6 +656,8 @@ namespace BullPen.Core
                 if (d.TerminalModel != "Mod2" && d.TerminalModel != "Mod3" && d.TerminalModel != "Mod4" && d.TerminalModel != "Mod5")
                     d.TerminalModel = "Mod2";
                 d.PrintFont = PrinterFontCatalog.NormalizeKey(d.PrintFont);
+                d.SshUsername ??= "";
+                d.SshKeyPath ??= "";
                 d.LuName ??= "";
             }
         }

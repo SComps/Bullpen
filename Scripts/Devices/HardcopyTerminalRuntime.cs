@@ -29,8 +29,10 @@ namespace BullPen.Devices
         public bool IsTapeReading { get; private set; }
         public bool TapeFastMode { get; set; } = false;
 
-        public bool IsConnected => _tcp != null && _tcp.Connected;
+        public bool IsConnected => (_tcp != null && _tcp.Connected) || (_ssh != null && _ssh.IsConnected);
         public bool IsConnecting { get; private set; }
+        public bool IsSshSession { get; private set; }
+        public string SessionSshPassword { get; set; } = "";
         public string StatusText { get; private set; } = "Offline";
         public int BufferVersion => Volatile.Read(ref _bufferVersion);
         public int TapeVersion => Volatile.Read(ref _tapeVersion);
@@ -51,6 +53,7 @@ namespace BullPen.Devices
 
         private TcpClient _tcp;
         private NetworkStream _stream;
+        private SshTerminalTransport _ssh;
         private CancellationTokenSource _cts;
         private readonly object _sendLock = new object();
 
@@ -115,12 +118,51 @@ namespace BullPen.Devices
             Disconnect();
 
             string host = string.IsNullOrWhiteSpace(rec.Host) ? "127.0.0.1" : rec.Host.Trim();
-            int port = rec.Port > 0 ? rec.Port : 23;
+            int port = rec.Port > 0 ? rec.Port : (rec.UseSsh ? 22 : 23);
             IsConnecting = true;
-            StatusText = $"Connecting {host}:{port}...";
+            StatusText = rec.UseSsh
+                ? $"SSH connecting {rec.SshUsername}@{host}:{port}..."
+                : $"Connecting {host}:{port}...";
 
             try
             {
+                _ansiState = AnsiState.Normal;
+                _csiBuf.Clear();
+                if (rec.UseSsh)
+                {
+                    var ssh = new SshTerminalTransport();
+                    string ptyTerm = HasPaperTape ? "tty33" : "la120";
+                    uint rows = HasPaperTape ? 24u : 66u;
+                    await ssh.ConnectAsync(
+                        host,
+                        port,
+                        rec.SshUsername ?? "",
+                        SessionSshPassword ?? "",
+                        rec.SshKeyPath ?? "",
+                        ptyTerm,
+                        (uint)ColumnWidth,
+                        rows,
+                        onData: (buf, n) =>
+                        {
+                            for (int i = 0; i < n; i++)
+                            {
+                                PrintByte(buf[i]);
+                                if (HasPaperTape && TapePunchEnabled)
+                                    PunchTapeByte(buf[i]);
+                            }
+                        },
+                        onDisconnected: reason =>
+                        {
+                            IsSshSession = false;
+                            StatusText = LocalMode ? "LOCAL (Offline)" : reason;
+                        });
+                    _ssh = ssh;
+                    IsSshSession = true;
+                    LocalMode = false;
+                    StatusText = $"Connected SSH ({rec.SshUsername}@{host}:{port})";
+                    return true;
+                }
+
                 _cts = new CancellationTokenSource();
                 _tcp = new TcpClient { NoDelay = true };
                 var connectTask = _tcp.ConnectAsync(host, port);
@@ -131,8 +173,7 @@ namespace BullPen.Devices
                 _stream = _tcp.GetStream();
                 _tState = TelnetState.Data;
                 _sbBuf.Clear();
-                _ansiState = AnsiState.Normal;
-                _csiBuf.Clear();
+                IsSshSession = false;
                 LocalMode = false;
                 StatusText = $"Connected ({host}:{port})";
                 _ = Task.Run(() => ReceiveLoopAsync(_cts.Token));
@@ -140,7 +181,9 @@ namespace BullPen.Devices
             }
             catch (Exception ex)
             {
-                StatusText = $"Connect failed ({host}:{port}): {ex.Message}";
+                StatusText = rec.UseSsh
+                    ? $"SSH failed ({host}:{port}): {ex.Message}"
+                    : $"Connect failed ({host}:{port}): {ex.Message}";
                 Disconnect();
                 return false;
             }
@@ -153,6 +196,9 @@ namespace BullPen.Devices
         public void Disconnect()
         {
             StopPaperTapeReader();
+            IsSshSession = false;
+            try { _ssh?.Dispose(); } catch { }
+            _ssh = null;
             try { _cts?.Cancel(); } catch { }
             try { _tcp?.Client?.Shutdown(SocketShutdown.Both); } catch { }
             try { _stream?.Close(); } catch { }
@@ -160,7 +206,7 @@ namespace BullPen.Devices
             _cts = null;
             _stream = null;
             _tcp = null;
-            if (!StatusText.StartsWith("Connect failed"))
+            if (!StatusText.StartsWith("Connect failed") && !StatusText.StartsWith("SSH failed"))
                 StatusText = LocalMode ? "LOCAL (Offline)" : "Offline";
         }
 
@@ -269,7 +315,13 @@ namespace BullPen.Devices
 
         public void SendRaw(byte[] data)
         {
-            if (!IsConnected || _stream == null || data == null || data.Length == 0) return;
+            if (!IsConnected || data == null || data.Length == 0) return;
+            if (IsSshSession)
+            {
+                _ssh?.Send(data);
+                return;
+            }
+            if (_stream == null) return;
             lock (_sendLock)
             {
                 try

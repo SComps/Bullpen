@@ -42,10 +42,17 @@ namespace BullPen.UI
 
         // Unconnected setup view
         private VBoxContainer _setupView;
+        private Label _setupHeadingLabel;
         private OptionButton _savedConnOpt;
         private Button _removeSavedBtn;
+        private OptionButton _protoOpt;
         private LineEdit _hostEdit;
         private LineEdit _portEdit;
+        private VBoxContainer _sshBox;
+        private LineEdit _sshUserEdit;
+        private LineEdit _sshPassEdit;
+        private LineEdit _sshKeyEdit;
+        private FileDialog _sshKeyDialog;
         private CheckBox _saveOnConnectCheck;
         private Button _setupConnectBtn;
         private Label _setupStatusBoxLabel;
@@ -250,14 +257,14 @@ namespace BullPen.UI
             v.AddThemeConstantOverride("separation", 8);
             card.AddChild(v);
 
-            var heading = new Label { Text = "DEC VT100 / VT220 Telnet / TCP Connection Setup" };
-            heading.AddThemeFontSizeOverride("font_size", 15);
-            heading.AddThemeColorOverride("font_color", new Color(0.65f, 0.88f, 1.0f));
-            v.AddChild(heading);
+            _setupHeadingLabel = new Label { Text = "Terminal Connection Setup (Telnet / SSH)" };
+            _setupHeadingLabel.AddThemeFontSizeOverride("font_size", 15);
+            _setupHeadingLabel.AddThemeColorOverride("font_color", new Color(0.65f, 0.88f, 1.0f));
+            v.AddChild(_setupHeadingLabel);
 
             var sub = new Label
             {
-                Text = "Connect to any Telnet / SIMH / VAX / PDP-11 / Linux / BBS TCP host (default port 23).",
+                Text = "Connect via Telnet / Raw TCP (port 23) or SSH (port 22) to OpenVMS, Linux, BSD, SIMH, VAX, PDP-11, or BBS hosts.",
                 AutowrapMode = TextServer.AutowrapMode.Word
             };
             sub.AddThemeColorOverride("font_color", new Color(0.74f, 0.80f, 0.88f));
@@ -277,6 +284,28 @@ namespace BullPen.UI
             _removeSavedBtn.Pressed += OnRemoveSavedHost;
             savedRow.AddChild(_removeSavedBtn);
 
+            // Protocol row
+            var protoRow = new HBoxContainer();
+            protoRow.AddThemeConstantOverride("separation", 6);
+            v.AddChild(protoRow);
+
+            protoRow.AddChild(new Label { Text = "Protocol:", CustomMinimumSize = new Vector2(92, 0) });
+            _protoOpt = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _protoOpt.AddItem("Telnet / Raw TCP", 0);
+            _protoOpt.AddItem("SSH (Secure Shell)", 1);
+            _protoOpt.ItemSelected += idx =>
+            {
+                if (_syncingUi) return;
+                bool useSsh = _protoOpt.GetItemId((int)idx) == 1;
+                _sshBox.Visible = useSsh;
+                string curPort = _portEdit.Text.Trim();
+                if (useSsh && (curPort == "23" || string.IsNullOrEmpty(curPort)))
+                    _portEdit.Text = "22";
+                else if (!useSsh && (curPort == "22" || string.IsNullOrEmpty(curPort)))
+                    _portEdit.Text = "23";
+            };
+            protoRow.AddChild(_protoOpt);
+
             // Host / Port row
             var hpRow = new HBoxContainer();
             hpRow.AddThemeConstantOverride("separation", 6);
@@ -291,6 +320,77 @@ namespace BullPen.UI
             _portEdit = new LineEdit { Text = "23", CustomMinimumSize = new Vector2(76, 0) };
             _portEdit.TextSubmitted += s => { _ = ConnectCurrentAsync(); };
             hpRow.AddChild(_portEdit);
+
+            // SSH Credentials panel (shown only when Protocol == SSH)
+            _sshBox = new VBoxContainer { Visible = false };
+            _sshBox.AddThemeConstantOverride("separation", 6);
+            v.AddChild(_sshBox);
+
+            var credRow = new HBoxContainer();
+            credRow.AddThemeConstantOverride("separation", 6);
+            _sshBox.AddChild(credRow);
+
+            credRow.AddChild(new Label { Text = "Username:", CustomMinimumSize = new Vector2(92, 0) });
+            _sshUserEdit = new LineEdit { PlaceholderText = "username", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _sshUserEdit.TextSubmitted += s => { _ = ConnectCurrentAsync(); };
+            credRow.AddChild(_sshUserEdit);
+
+            credRow.AddChild(new Label { Text = "Password:" });
+            _sshPassEdit = new LineEdit
+            {
+                PlaceholderText = "password / passphrase",
+                Secret = true,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            _sshPassEdit.TextSubmitted += s => { _ = ConnectCurrentAsync(); };
+            credRow.AddChild(_sshPassEdit);
+
+            var keyRow = new HBoxContainer();
+            keyRow.AddThemeConstantOverride("separation", 6);
+            _sshBox.AddChild(keyRow);
+
+            keyRow.AddChild(new Label { Text = "Key File:", CustomMinimumSize = new Vector2(92, 0) });
+            _sshKeyEdit = new LineEdit
+            {
+                PlaceholderText = "Optional — e.g. ~/.ssh/id_ed25519",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            _sshKeyEdit.TextSubmitted += s => { _ = ConnectCurrentAsync(); };
+            keyRow.AddChild(_sshKeyEdit);
+
+            var browseKeyBtn = new Button { Text = "Browse...", CustomMinimumSize = new Vector2(78, 26) };
+            browseKeyBtn.Pressed += () =>
+            {
+                if (_sshKeyDialog == null) return;
+                string sshDir = System.IO.Path.Combine(
+                    System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".ssh");
+                if (System.IO.Directory.Exists(sshDir))
+                    _sshKeyDialog.CurrentDir = sshDir;
+                _sshKeyDialog.PopupCentered(new Vector2I(620, 420));
+            };
+            keyRow.AddChild(browseKeyBtn);
+
+            _sshKeyDialog = new FileDialog
+            {
+                Title = "Select SSH Private Key",
+                Access = FileDialog.AccessEnum.Filesystem,
+                FileMode = FileDialog.FileModeEnum.OpenFile,
+                UseNativeDialog = false
+            };
+            _sshKeyDialog.FileSelected += path =>
+            {
+                _sshKeyEdit.Text = path;
+            };
+            AddChild(_sshKeyDialog);
+
+            var sshNote = new Label
+            {
+                Text = "Passwords are held in memory for this session only and are never saved to disk.",
+                AutowrapMode = TextServer.AutowrapMode.Word
+            };
+            sshNote.AddThemeFontSizeOverride("font_size", 11);
+            sshNote.AddThemeColorOverride("font_color", new Color(0.62f, 0.72f, 0.82f));
+            _sshBox.AddChild(sshNote);
 
             // Save & Connect row
             var actRow = new HBoxContainer();
@@ -504,8 +604,18 @@ namespace BullPen.UI
 
             _syncingUi = true;
             _titleLabel.Text = _device.CatalogEntry.DisplayName;
+            if (_setupHeadingLabel != null)
+                _setupHeadingLabel.Text = $"{_device.CatalogEntry.DisplayName} — Connection Setup";
+
+            bool useSsh = _device.Data.UseSsh;
+            _protoOpt.Select(useSsh ? 1 : 0);
+            _sshBox.Visible = useSsh;
             _hostEdit.Text = string.IsNullOrWhiteSpace(_device.Data.Host) ? "127.0.0.1" : _device.Data.Host;
-            _portEdit.Text = (_device.Data.Port > 0 ? _device.Data.Port : 23).ToString();
+            int defaultPort = useSsh ? 22 : 23;
+            _portEdit.Text = (_device.Data.Port > 0 ? _device.Data.Port : defaultPort).ToString();
+            _sshUserEdit.Text = _device.Data.SshUsername ?? "";
+            _sshPassEdit.Text = _device.VtTerminal.SessionSshPassword ?? "";
+            _sshKeyEdit.Text = _device.Data.SshKeyPath ?? "";
 
             bool isVt220 = _device.CatalogEntry.ModelType == DeviceModelType.TerminalVt220;
             bool isDasher = _device.CatalogEntry.ModelType == DeviceModelType.TerminalDasherD2;
@@ -556,7 +666,14 @@ namespace BullPen.UI
         {
             string h = _hostEdit.Text.Trim();
             if (string.IsNullOrEmpty(h)) return "";
-            int p = int.TryParse(_portEdit.Text.Trim(), out int parsed) && parsed >= 1 && parsed <= 65535 ? parsed : 23;
+            bool useSsh = _protoOpt != null && _protoOpt.GetSelectedId() == 1;
+            int defPort = useSsh ? 22 : 23;
+            int p = int.TryParse(_portEdit.Text.Trim(), out int parsed) && parsed >= 1 && parsed <= 65535 ? parsed : defPort;
+            if (useSsh)
+            {
+                string u = _sshUserEdit?.Text.Trim() ?? "";
+                return string.IsNullOrEmpty(u) ? $"ssh://{h}:{p}" : $"ssh://{u}@{h}:{p}";
+            }
             return $"{h}:{p}";
         }
 
@@ -577,8 +694,33 @@ namespace BullPen.UI
         private void OnSavedHostSelected(long index)
         {
             if (index <= 0) return;
-            string spec = _savedConnOpt.GetItemText((int)index);
+            string spec = _savedConnOpt.GetItemText((int)index).Trim();
+            if (spec.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = spec.Substring(6);
+                string user = "";
+                int atIdx = rest.IndexOf('@');
+                if (atIdx >= 0)
+                {
+                    user = rest.Substring(0, atIdx);
+                    rest = rest.Substring(atIdx + 1);
+                }
+                TerminalSessionModal.ParseConnectionInputs(rest, 22, "", out string sshHost, out int sshPort, out _);
+                _syncingUi = true;
+                _protoOpt.Select(1);
+                _sshBox.Visible = true;
+                _syncingUi = false;
+                _hostEdit.Text = sshHost;
+                _portEdit.Text = sshPort.ToString();
+                if (!string.IsNullOrEmpty(user)) _sshUserEdit.Text = user;
+                return;
+            }
+
             TerminalSessionModal.ParseConnectionInputs(spec, 23, "", out string host, out int port, out _);
+            _syncingUi = true;
+            _protoOpt.Select(0);
+            _sshBox.Visible = false;
+            _syncingUi = false;
             _hostEdit.Text = host;
             _portEdit.Text = port.ToString();
         }
@@ -595,22 +737,38 @@ namespace BullPen.UI
         private async Task ConnectCurrentAsync()
         {
             if (_device?.Data == null || _device.VtTerminal == null) return;
+            bool useSsh = _protoOpt != null && _protoOpt.GetSelectedId() == 1;
+            int defaultPort = useSsh ? 22 : 23;
+
             string host = _hostEdit.Text.Trim();
             if (string.IsNullOrEmpty(host)) host = "127.0.0.1";
             if (!int.TryParse(_portEdit.Text.Trim(), out int port) || port < 1 || port > 65535)
-                port = 23;
+                port = defaultPort;
 
+            _device.Data.UseSsh = useSsh;
             _device.Data.Host = host;
             _device.Data.Port = port;
+            if (useSsh)
+            {
+                _device.Data.SshUsername = _sshUserEdit.Text.Trim();
+                _device.Data.SshKeyPath = _sshKeyEdit.Text.Trim();
+                _device.VtTerminal.SessionSshPassword = _sshPassEdit.Text;
+            }
             _roomManager?.SaveActiveLayout();
 
             if (_saveOnConnectCheck.ButtonPressed)
             {
-                _roomManager?.AddSavedTerminalConnection($"{host}:{port}");
-                RefreshSavedHostsDropdown();
+                string spec = BuildCanonicalSpec();
+                if (!string.IsNullOrEmpty(spec))
+                {
+                    _roomManager?.AddSavedTerminalConnection(spec);
+                    RefreshSavedHostsDropdown();
+                }
             }
 
-            _setupStatusBoxLabel.Text = $"Connecting to {host}:{port}...";
+            _setupStatusBoxLabel.Text = useSsh
+                ? $"SSH connecting to {_device.Data.SshUsername}@{host}:{port}..."
+                : $"Connecting to {host}:{port}...";
             bool ok = await _device.ConnectAsync();
             if (!ok)
                 _setupStatusBoxLabel.Text = _device.VtTerminal.StatusText;

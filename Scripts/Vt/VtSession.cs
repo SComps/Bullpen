@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using BullPen.Core;
 
 namespace BullPen.Vt
 {
@@ -126,8 +127,11 @@ namespace BullPen.Vt
 
         private TcpClient _tcp;
         private NetworkStream _stream;
+        private SshTerminalTransport _ssh;
         private CancellationTokenSource _cts;
         private readonly object _sendLock = new object();
+
+        public bool IsSshSession { get; private set; }
 
         public string TerminalType { get; set; } = "VT220"; // "VT100", "VT220", or "D2" (Data General Dasher D2 / 6053)
         public bool IsDasherD2 =>
@@ -266,7 +270,11 @@ namespace BullPen.Vt
             _originMode = false;
             _tabStops = new bool[_cols];
             for (int c = 8; c < _cols; c += 8) _tabStops[c] = true;
-            if (IsConnected) SendNaws();
+            if (IsConnected)
+            {
+                if (IsSshSession) _ssh?.Resize((uint)_cols, (uint)_rows);
+                else SendNaws();
+            }
         }
 
         public void SetColumnMode(int cols)
@@ -347,6 +355,7 @@ namespace BullPen.Vt
                 _stream = _tcp.GetStream();
                 _tState = TelnetState.Data;
                 _sbBuf.Clear();
+                IsSshSession = false;
                 IsConnected = true;
                 StatusMessage = $"Connected ({ConnectedHost}:{ConnectedPort})";
                 _ = Task.Run(() => ReceiveLoopAsync(_cts.Token));
@@ -364,9 +373,60 @@ namespace BullPen.Vt
             }
         }
 
+        public async Task<bool> ConnectSshAsync(string host, int port, string username, string password, string keyPath = "")
+        {
+            Disconnect();
+            ConnectedHost = string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
+            ConnectedPort = (port > 0 && port <= 65535) ? port : 22;
+            IsConnecting = true;
+            StatusMessage = $"SSH connecting to {username}@{ConnectedHost}:{ConnectedPort}...";
+
+            try
+            {
+                var ssh = new SshTerminalTransport();
+                string ptyTerm = IsDasherD2 ? "d200" : TerminalType.ToLowerInvariant();
+                await ssh.ConnectAsync(
+                    ConnectedHost,
+                    ConnectedPort,
+                    username,
+                    password,
+                    keyPath,
+                    ptyTerm,
+                    (uint)_cols,
+                    (uint)_rows,
+                    onData: (buf, n) => FeedHostBytes(buf, 0, n),
+                    onDisconnected: reason =>
+                    {
+                        IsConnected = false;
+                        IsSshSession = false;
+                        if (StatusMessage.StartsWith("Connected"))
+                            StatusMessage = $"{reason} ({ConnectedHost}:{ConnectedPort})";
+                    });
+
+                _ssh = ssh;
+                IsSshSession = true;
+                IsConnected = true;
+                StatusMessage = $"Connected SSH ({username}@{ConnectedHost}:{ConnectedPort})";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"SSH failed ({ConnectedHost}:{ConnectedPort}): {ex.Message}";
+                Disconnect();
+                return false;
+            }
+            finally
+            {
+                IsConnecting = false;
+            }
+        }
+
         public void Disconnect()
         {
             IsConnected = false;
+            IsSshSession = false;
+            try { _ssh?.Dispose(); } catch { }
+            _ssh = null;
             try { _cts?.Cancel(); } catch { }
             try { _tcp?.Client?.Shutdown(SocketShutdown.Both); } catch { }
             try { _stream?.Close(); } catch { }
@@ -406,13 +466,25 @@ namespace BullPen.Vt
         public void SendBreak()
         {
             if (!IsConnected) return;
+            if (IsSshSession)
+            {
+                // Send Ctrl-C (ETX) over SSH interactive PTY
+                SendRaw(new byte[] { 0x03 });
+                return;
+            }
             // Telnet IAC BRK (255, 243)
             SendRaw(new byte[] { 255, 243 });
         }
 
         public void SendRaw(byte[] data)
         {
-            if (!IsConnected || _stream == null || data == null || data.Length == 0) return;
+            if (!IsConnected || data == null || data.Length == 0) return;
+            if (IsSshSession)
+            {
+                _ssh?.Send(data);
+                return;
+            }
+            if (_stream == null) return;
             lock (_sendLock)
             {
                 try
