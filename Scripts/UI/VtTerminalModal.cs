@@ -818,7 +818,7 @@ namespace BullPen.UI
         {
             if (!Visible || _device?.VtTerminal == null) return;
             bool conn = _device.IsConnected;
-            if (conn != _liveCrtView.Visible)
+            if (conn != _liveCrtView.Visible || _statusLabel.Text != _device.VtTerminal.StatusText)
                 SyncUiState();
             else if (conn && _crtRect.Texture != _device.VtTerminal.CrtRenderer.Texture)
                 _crtRect.Texture = _device.VtTerminal.CrtRenderer.Texture;

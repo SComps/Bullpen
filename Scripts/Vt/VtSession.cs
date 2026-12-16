@@ -913,6 +913,36 @@ namespace BullPen.Vt
         /// </summary>
         private void ProcessDasherD2Byte(byte raw)
         {
+            // Decode multi-byte UTF-8 sequences (e.g. Linux/DietPi MOTD box-drawing, °C, bullets)
+            // BEFORE 7-bit parity masking, so high-bit bytes (0xC2/0xE2/0x94/0xB0) don't masquerade
+            // as Dasher control codes (0x14 Underline) or ASCII ('b', 'B', '0').
+            if (_dasherState == DasherState.Normal)
+            {
+                if (_dasherUtf8Need > 0)
+                {
+                    if ((raw & 0xC0) == 0x80)
+                    {
+                        _dasherUtf8Buf[_dasherUtf8Len++] = raw;
+                        if (_dasherUtf8Len < _dasherUtf8Need) return;
+                        char mapped = MapDasherUtf8(_dasherUtf8Buf, _dasherUtf8Len);
+                        _dasherUtf8Len = 0;
+                        _dasherUtf8Need = 0;
+                        PutDasherChar(mapped);
+                        return;
+                    }
+                    _dasherUtf8Len = 0;
+                    _dasherUtf8Need = 0;
+                }
+                if (raw >= 0xC0)
+                {
+                    _dasherUtf8Buf[0] = raw;
+                    _dasherUtf8Len = 1;
+                    _dasherUtf8Need = (raw < 0xE0) ? 2 : (raw < 0xF0) ? 3 : 4;
+                    return;
+                }
+                if (raw >= 0x80) return; // stray UTF-8 continuation byte
+            }
+
             byte b = (byte)(raw & 0x7F);
 
             if (_dasherState == DasherState.CupCol)
@@ -1015,31 +1045,6 @@ namespace BullPen.Vt
                 _dasherState = (b == '\\' || b == 0x18 || b == 0x1A) ? DasherState.Normal : DasherState.AnsiStr;
                 return;
             }
-
-            // Decode multi-byte UTF-8 sequences (e.g. Linux/DietPi MOTD box-drawing) into clean ASCII
-            if (_dasherUtf8Need > 0)
-            {
-                if ((b & 0xC0) == 0x80)
-                {
-                    _dasherUtf8Buf[_dasherUtf8Len++] = b;
-                    if (_dasherUtf8Len < _dasherUtf8Need) return;
-                    char mapped = MapDasherUtf8(_dasherUtf8Buf, _dasherUtf8Len);
-                    _dasherUtf8Len = 0;
-                    _dasherUtf8Need = 0;
-                    PutDasherChar(mapped);
-                    return;
-                }
-                _dasherUtf8Len = 0;
-                _dasherUtf8Need = 0;
-            }
-            if (b >= 0xC0)
-            {
-                _dasherUtf8Buf[0] = b;
-                _dasherUtf8Len = 1;
-                _dasherUtf8Need = (b < 0xE0) ? 2 : (b < 0xF0) ? 3 : 4;
-                return;
-            }
-            if (b >= 0x80) return; // stray UTF-8 continuation byte
 
             if (b == 0x1B) // ANSI ESC from Linux/BSD host -> consume cleanly
             {
