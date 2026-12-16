@@ -114,11 +114,23 @@ namespace BullPen.Vt
         private int _vt52PendingRow;
 
         // Data General Dasher D2 (Model 6053) native single-byte protocol state
-        private enum DasherState { Normal, CupCol, CupRow, Ext1E }
+        private enum DasherState { Normal, CupCol, CupRow, Ext1E, AnsiEsc, AnsiCsi, AnsiOsc, AnsiOscEsc, AnsiSkipOne, AnsiStr, AnsiStrEsc }
         private DasherState _dasherState = DasherState.Normal;
         private int _dasherPendingCol;
         private bool _dasherRollEnabled = true;
         private bool _dasherBlinkEnabled = true;
+        private readonly StringBuilder _dasherCsiBuf = new StringBuilder(32);
+        private readonly byte[] _dasherUtf8Buf = new byte[4];
+        private int _dasherUtf8Len;
+        private int _dasherUtf8Need;
+
+        // Interactive in-terminal SSH login/password prompt state (PuTTY / OpenSSH style)
+        private enum SshPromptState { None, Username, Password, Authenticating }
+        private SshPromptState _sshPromptState = SshPromptState.None;
+        private readonly StringBuilder _sshPromptBuf = new StringBuilder(64);
+        private string _sshPendingUser = "";
+        private string _sshPendingKeyPath = "";
+        private int _sshAuthAttempts;
 
         // Telnet IAC state
         private enum TelnetState { Data, Iac, Will, Wont, Do, Dont, Sb, SbIac }
@@ -215,6 +227,9 @@ namespace BullPen.Vt
                 _dasherState = DasherState.Normal;
                 _dasherRollEnabled = true;
                 _dasherBlinkEnabled = true;
+                _dasherCsiBuf.Clear();
+                _dasherUtf8Len = 0;
+                _dasherUtf8Need = 0;
                 SaveCursorState();
                 Version++;
             }
@@ -378,35 +393,70 @@ namespace BullPen.Vt
             Disconnect();
             ConnectedHost = string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
             ConnectedPort = (port > 0 && port <= 65535) ? port : 22;
-            IsConnecting = true;
-            StatusMessage = $"SSH connecting to {username}@{ConnectedHost}:{ConnectedPort}...";
+            username = (username ?? "").Trim();
+            password ??= "";
+            keyPath = (keyPath ?? "").Trim();
 
-            try
+            _sshPendingUser = username;
+            _sshPendingKeyPath = keyPath;
+            _sshAuthAttempts = 0;
+            _sshPromptBuf.Clear();
+
+            // If username is missing, open the live terminal screen and prompt "login as: "
+            if (string.IsNullOrEmpty(username))
             {
-                var ssh = new SshTerminalTransport();
-                string ptyTerm = IsDasherD2 ? "d200" : TerminalType.ToLowerInvariant();
-                await ssh.ConnectAsync(
-                    ConnectedHost,
-                    ConnectedPort,
-                    username,
-                    password,
-                    keyPath,
-                    ptyTerm,
-                    (uint)_cols,
-                    (uint)_rows,
-                    onData: (buf, n) => FeedHostBytes(buf, 0, n),
-                    onDisconnected: reason =>
-                    {
-                        IsConnected = false;
-                        IsSshSession = false;
-                        if (StatusMessage.StartsWith("Connected"))
-                            StatusMessage = $"{reason} ({ConnectedHost}:{ConnectedPort})";
-                    });
-
-                _ssh = ssh;
+                ResetTerminal(_cols, _rows);
                 IsSshSession = true;
                 IsConnected = true;
-                StatusMessage = $"Connected SSH ({username}@{ConnectedHost}:{ConnectedPort})";
+                _sshPromptState = SshPromptState.Username;
+                StatusMessage = $"SSH login ({ConnectedHost}:{ConnectedPort})";
+                FeedLocalPrompt($"SSH: {ConnectedHost}:{ConnectedPort}\r\nlogin as: ");
+                return true;
+            }
+
+            // If password is blank and no explicit key file was provided:
+            // try unencrypted default ~/.ssh keys first; if none work, prompt for password on screen
+            if (string.IsNullOrEmpty(password) && string.IsNullOrEmpty(keyPath))
+            {
+                if (SshTerminalTransport.HasUnencryptedDefaultKey())
+                {
+                    IsConnecting = true;
+                    StatusMessage = $"SSH connecting to {username}@{ConnectedHost}:{ConnectedPort}...";
+                    try
+                    {
+                        await OpenSshTransportAsync(username, "", "", keysOnly: true);
+                        return true;
+                    }
+                    catch (Renci.SshNet.Common.SshAuthenticationException)
+                    {
+                        // Key rejected -> fall through to interactive on-screen password prompt
+                    }
+                    catch (Exception ex)
+                    {
+                        StatusMessage = $"SSH failed ({ConnectedHost}:{ConnectedPort}): {ex.Message}";
+                        Disconnect();
+                        return false;
+                    }
+                    finally
+                    {
+                        IsConnecting = false;
+                    }
+                }
+
+                ResetTerminal(_cols, _rows);
+                IsSshSession = true;
+                IsConnected = true;
+                _sshPromptState = SshPromptState.Password;
+                StatusMessage = $"SSH password ({username}@{ConnectedHost}:{ConnectedPort})";
+                FeedLocalPrompt($"{username}@{ConnectedHost}'s password: ");
+                return true;
+            }
+
+            IsConnecting = true;
+            StatusMessage = $"SSH connecting to {username}@{ConnectedHost}:{ConnectedPort}...";
+            try
+            {
+                await OpenSshTransportAsync(username, password, keyPath, keysOnly: false);
                 return true;
             }
             catch (Exception ex)
@@ -421,10 +471,184 @@ namespace BullPen.Vt
             }
         }
 
+        private async Task OpenSshTransportAsync(string username, string password, string keyPath, bool keysOnly)
+        {
+            var ssh = new SshTerminalTransport();
+            string ptyTerm = IsDasherD2 ? "d200" : TerminalType.ToLowerInvariant();
+            await ssh.ConnectAsync(
+                ConnectedHost,
+                ConnectedPort,
+                username,
+                password,
+                keyPath,
+                ptyTerm,
+                (uint)_cols,
+                (uint)_rows,
+                onData: (buf, n) => FeedHostBytes(buf, 0, n),
+                onDisconnected: reason =>
+                {
+                    IsConnected = false;
+                    IsSshSession = false;
+                    _sshPromptState = SshPromptState.None;
+                    if (StatusMessage.StartsWith("Connected"))
+                        StatusMessage = $"{reason} ({ConnectedHost}:{ConnectedPort})";
+                },
+                keysOnly: keysOnly);
+
+            _ssh = ssh;
+            _sshPromptState = SshPromptState.None;
+            IsSshSession = true;
+            IsConnected = true;
+            StatusMessage = $"Connected SSH ({username}@{ConnectedHost}:{ConnectedPort})";
+        }
+
+        private void FeedLocalPrompt(string text)
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(text);
+            FeedHostBytes(bytes, 0, bytes.Length);
+        }
+
+        private void HandleSshPromptBytes(byte[] data)
+        {
+            if (_sshPromptState == SshPromptState.Authenticating)
+            {
+                foreach (byte b in data)
+                {
+                    if (b == 0x03)
+                    {
+                        FeedLocalPrompt("^C\r\n");
+                        Disconnect();
+                        return;
+                    }
+                }
+                return;
+            }
+
+            foreach (byte b in data)
+            {
+                if (b == 0x03) // Ctrl-C cancels interactive SSH login
+                {
+                    FeedLocalPrompt("^C\r\nDisconnected.\r\n");
+                    Disconnect();
+                    return;
+                }
+                if (b == 0x0D || b == 0x0A) // Enter submits current prompt
+                {
+                    string entered = _sshPromptBuf.ToString();
+                    _sshPromptBuf.Clear();
+                    FeedLocalPrompt("\r\n");
+
+                    if (_sshPromptState == SshPromptState.Username)
+                    {
+                        _sshPendingUser = entered.Trim();
+                        if (string.IsNullOrEmpty(_sshPendingUser))
+                        {
+                            FeedLocalPrompt("login as: ");
+                            return;
+                        }
+                        _ = TryKeyOrPromptPasswordAsync();
+                        return;
+                    }
+                    else if (_sshPromptState == SshPromptState.Password)
+                    {
+                        _sshPromptState = SshPromptState.Authenticating;
+                        _ = CompleteInteractiveSshAuthAsync(_sshPendingUser, entered, _sshPendingKeyPath);
+                        return;
+                    }
+                }
+                else if (b == 0x08 || b == 0x7F) // Backspace / DEL
+                {
+                    if (_sshPromptBuf.Length > 0)
+                    {
+                        _sshPromptBuf.Length--;
+                        if (_sshPromptState == SshPromptState.Username)
+                        {
+                            byte[] erase = IsDasherD2
+                                ? new byte[] { 0x19, (byte)' ', 0x19 }
+                                : new byte[] { (byte)'\b', (byte)' ', (byte)'\b' };
+                            FeedHostBytes(erase, 0, erase.Length);
+                        }
+                    }
+                }
+                else if (b >= 0x20 && b <= 0x7E)
+                {
+                    if (_sshPromptBuf.Length < 128)
+                    {
+                        _sshPromptBuf.Append((char)b);
+                        if (_sshPromptState == SshPromptState.Username)
+                            FeedHostBytes(new[] { b }, 0, 1);
+                    }
+                }
+            }
+        }
+
+        private async Task TryKeyOrPromptPasswordAsync()
+        {
+            if (string.IsNullOrEmpty(_sshPendingKeyPath) && SshTerminalTransport.HasUnencryptedDefaultKey())
+            {
+                _sshPromptState = SshPromptState.Authenticating;
+                StatusMessage = $"SSH authenticating ({_sshPendingUser}@{ConnectedHost}:{ConnectedPort})...";
+                try
+                {
+                    await OpenSshTransportAsync(_sshPendingUser, "", "", keysOnly: true);
+                    return;
+                }
+                catch (Renci.SshNet.Common.SshAuthenticationException)
+                {
+                    // Key not accepted by server — prompt for password on screen
+                }
+                catch (Exception ex)
+                {
+                    FeedLocalPrompt($"SSH error: {ex.Message}\r\n");
+                    StatusMessage = $"SSH failed ({ConnectedHost}:{ConnectedPort}): {ex.Message}";
+                    Disconnect();
+                    return;
+                }
+            }
+
+            if (!IsConnected) return;
+            _sshPromptState = SshPromptState.Password;
+            StatusMessage = $"SSH password ({_sshPendingUser}@{ConnectedHost}:{ConnectedPort})";
+            FeedLocalPrompt($"{_sshPendingUser}@{ConnectedHost}'s password: ");
+        }
+
+        private async Task CompleteInteractiveSshAuthAsync(string username, string password, string keyPath)
+        {
+            StatusMessage = $"SSH authenticating ({username}@{ConnectedHost}:{ConnectedPort})...";
+            try
+            {
+                await OpenSshTransportAsync(username, password, keyPath, keysOnly: false);
+            }
+            catch (Renci.SshNet.Common.SshAuthenticationException)
+            {
+                if (!IsConnected) return;
+                _sshAuthAttempts++;
+                if (_sshAuthAttempts >= 3)
+                {
+                    FeedLocalPrompt("Access denied.\r\nToo many authentication failures.\r\n");
+                    StatusMessage = $"SSH authentication failed ({ConnectedHost}:{ConnectedPort})";
+                    Disconnect();
+                    return;
+                }
+                _sshPromptState = SshPromptState.Password;
+                StatusMessage = $"SSH password ({username}@{ConnectedHost}:{ConnectedPort})";
+                FeedLocalPrompt($"Access denied\r\n{username}@{ConnectedHost}'s password: ");
+            }
+            catch (Exception ex)
+            {
+                if (!IsConnected) return;
+                FeedLocalPrompt($"SSH error: {ex.Message}\r\n");
+                StatusMessage = $"SSH failed ({ConnectedHost}:{ConnectedPort}): {ex.Message}";
+                Disconnect();
+            }
+        }
+
         public void Disconnect()
         {
             IsConnected = false;
             IsSshSession = false;
+            _sshPromptState = SshPromptState.None;
+            _sshPromptBuf.Clear();
             try { _ssh?.Dispose(); } catch { }
             _ssh = null;
             try { _cts?.Cancel(); } catch { }
@@ -440,6 +664,11 @@ namespace BullPen.Vt
         {
             if (string.IsNullOrEmpty(text)) return;
             byte[] bytes = Encoding.ASCII.GetBytes(text);
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(bytes);
+                return;
+            }
             SendRaw(bytes);
             if (LocalEcho)
                 FeedHostBytes(bytes, 0, bytes.Length);
@@ -447,12 +676,22 @@ namespace BullPen.Vt
 
         public void SendEnter()
         {
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new byte[] { 0x0D });
+                return;
+            }
             SendText((SendCrLf || _newLineMode) ? "\r\n" : "\r");
         }
 
         public void SendBackspace()
         {
             byte b = BackspaceSendsBs ? (byte)0x08 : (byte)0x7F;
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new[] { b });
+                return;
+            }
             SendRaw(new[] { b });
             if (LocalEcho)
             {
@@ -468,7 +707,7 @@ namespace BullPen.Vt
             if (!IsConnected) return;
             if (IsSshSession)
             {
-                // Send Ctrl-C (ETX) over SSH interactive PTY
+                // Send Ctrl-C (ETX) over SSH interactive PTY (or cancel prompt)
                 SendRaw(new byte[] { 0x03 });
                 return;
             }
@@ -479,6 +718,11 @@ namespace BullPen.Vt
         public void SendRaw(byte[] data)
         {
             if (!IsConnected || data == null || data.Length == 0) return;
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(data);
+                return;
+            }
             if (IsSshSession)
             {
                 _ssh?.Send(data);
@@ -693,6 +937,115 @@ namespace BullPen.Vt
                 else if (b == 'F') SendRaw(new byte[] { 0x1E, (byte)'o', 0x23, 0x21, 0x03 }); // Model ID (D2 / 6053)
                 return;
             }
+            // Gracefully consume stray ANSI/VT escape sequences (0x1B ...) from Linux/BSD SSH hosts
+            // (Dasher D2 native protocol never uses 0x1B on receive, so this keeps D2 100% authentic
+            //  while preventing ANSI color/bracketed-paste/title sequences from spewing garbage)
+            if (_dasherState == DasherState.AnsiEsc)
+            {
+                if (b == '[') { _dasherCsiBuf.Clear(); _dasherState = DasherState.AnsiCsi; }
+                else if (b == ']') { _dasherState = DasherState.AnsiOsc; }
+                else if (b == '(' || b == ')' || b == '*' || b == '+' || b == '#') { _dasherState = DasherState.AnsiSkipOne; }
+                else if (b == 'P' || b == 'X' || b == '^' || b == '_') { _dasherState = DasherState.AnsiStr; }
+                else { _dasherState = DasherState.Normal; }
+                return;
+            }
+            if (_dasherState == DasherState.AnsiSkipOne)
+            {
+                _dasherState = DasherState.Normal;
+                return;
+            }
+            if (_dasherState == DasherState.AnsiCsi)
+            {
+                if (b >= 0x40 && b <= 0x7E)
+                {
+                    if (b == 'm')
+                    {
+                        // Honor basic Dasher-compatible SGR attributes (reset, dim, underline, blink, reverse)
+                        int[] p = ParseParams(_dasherCsiBuf.ToString());
+                        if (p.Length == 0) _curAttr = 0;
+                        else
+                        {
+                            for (int i = 0; i < p.Length; i++)
+                            {
+                                int code = p[i];
+                                if (code <= 0) _curAttr = 0;
+                                else if (code == 2) _curAttr |= AttrDim;
+                                else if (code == 4) _curAttr |= AttrUnderline;
+                                else if (code == 5 || code == 6) _curAttr |= AttrBlink;
+                                else if (code == 7) _curAttr |= AttrReverse;
+                                else if (code == 22) _curAttr &= unchecked((byte)~AttrDim);
+                                else if (code == 24) _curAttr &= unchecked((byte)~AttrUnderline);
+                                else if (code == 25) _curAttr &= unchecked((byte)~AttrBlink);
+                                else if (code == 27) _curAttr &= unchecked((byte)~AttrReverse);
+                                else if ((code == 38 || code == 48) && i + 1 < p.Length)
+                                {
+                                    if (p[i + 1] == 5) i += 2;
+                                    else if (p[i + 1] == 2) i += 4;
+                                }
+                            }
+                        }
+                    }
+                    _dasherCsiBuf.Clear();
+                    _dasherState = DasherState.Normal;
+                }
+                else if (b == 0x1B) { _dasherCsiBuf.Clear(); _dasherState = DasherState.AnsiEsc; }
+                else if (b == 0x18 || b == 0x1A) { _dasherCsiBuf.Clear(); _dasherState = DasherState.Normal; }
+                else if (_dasherCsiBuf.Length < 48) _dasherCsiBuf.Append((char)b);
+                return;
+            }
+            if (_dasherState == DasherState.AnsiOsc)
+            {
+                if (b == 0x07 || b == 0x9C || b == 0x18 || b == 0x1A) _dasherState = DasherState.Normal;
+                else if (b == 0x1B) _dasherState = DasherState.AnsiOscEsc;
+                return;
+            }
+            if (_dasherState == DasherState.AnsiOscEsc)
+            {
+                _dasherState = (b == '\\' || b == 0x18 || b == 0x1A) ? DasherState.Normal : DasherState.AnsiOsc;
+                return;
+            }
+            if (_dasherState == DasherState.AnsiStr)
+            {
+                if (b == 0x9C || b == 0x18 || b == 0x1A) _dasherState = DasherState.Normal;
+                else if (b == 0x1B) _dasherState = DasherState.AnsiStrEsc;
+                return;
+            }
+            if (_dasherState == DasherState.AnsiStrEsc)
+            {
+                _dasherState = (b == '\\' || b == 0x18 || b == 0x1A) ? DasherState.Normal : DasherState.AnsiStr;
+                return;
+            }
+
+            // Decode multi-byte UTF-8 sequences (e.g. Linux/DietPi MOTD box-drawing) into clean ASCII
+            if (_dasherUtf8Need > 0)
+            {
+                if ((b & 0xC0) == 0x80)
+                {
+                    _dasherUtf8Buf[_dasherUtf8Len++] = b;
+                    if (_dasherUtf8Len < _dasherUtf8Need) return;
+                    char mapped = MapDasherUtf8(_dasherUtf8Buf, _dasherUtf8Len);
+                    _dasherUtf8Len = 0;
+                    _dasherUtf8Need = 0;
+                    PutDasherChar(mapped);
+                    return;
+                }
+                _dasherUtf8Len = 0;
+                _dasherUtf8Need = 0;
+            }
+            if (b >= 0xC0)
+            {
+                _dasherUtf8Buf[0] = b;
+                _dasherUtf8Len = 1;
+                _dasherUtf8Need = (b < 0xE0) ? 2 : (b < 0xF0) ? 3 : 4;
+                return;
+            }
+            if (b >= 0x80) return; // stray UTF-8 continuation byte
+
+            if (b == 0x1B) // ANSI ESC from Linux/BSD host -> consume cleanly
+            {
+                _dasherState = DasherState.AnsiEsc;
+                return;
+            }
 
             switch (b)
             {
@@ -809,14 +1162,18 @@ namespace BullPen.Vt
             }
 
             if (b < 0x20) return;
+            PutDasherChar((char)b);
+        }
 
+        private void PutDasherChar(char ch)
+        {
             byte attr = _curAttr;
             if (!_dasherBlinkEnabled)
                 attr &= unchecked((byte)~AttrBlink);
 
             _cells[_curRow * _cols + _curCol] = new VtCell
             {
-                Char = (char)b,
+                Char = ch,
                 FgColor = 0,
                 BgColor = 0,
                 Attr = attr
@@ -828,6 +1185,32 @@ namespace BullPen.Vt
                 _curCol = 0;
                 DasherAdvanceRow();
             }
+        }
+
+        private static char MapDasherUtf8(byte[] buf, int len)
+        {
+            string s;
+            try { s = Encoding.UTF8.GetString(buf, 0, len); }
+            catch { return ' '; }
+            if (string.IsNullOrEmpty(s)) return ' ';
+            char ch = s[0];
+            if (ch >= 0x20 && ch <= 0x7E) return ch;
+            return ch switch
+            {
+                '\u00A0' => ' ',
+                '\u2500' or '\u2501' or '\u2550' or '\u2013' or '\u2014' => '-',
+                '\u2502' or '\u2503' or '\u2551' => '|',
+                '\u250C' or '\u2510' or '\u2514' or '\u2518' or '\u251C' or '\u2524' or '\u252C' or '\u2534' or '\u253C' or
+                '\u2552' or '\u2553' or '\u2554' or '\u2555' or '\u2556' or '\u2557' or '\u2558' or '\u2559' or '\u255A' or
+                '\u255B' or '\u255C' or '\u255D' or '\u255E' or '\u255F' or '\u2560' or '\u2561' or '\u2562' or '\u2563' or
+                '\u2564' or '\u2565' or '\u2566' or '\u2567' or '\u2568' or '\u2569' or '\u256A' or '\u256B' or '\u256C' => '+',
+                '\u2022' or '\u25CF' or '\u25AA' or '\u25B8' or '\u25BA' or '\u2713' or '\u2714' => '*',
+                '\u2018' or '\u2019' => '\'',
+                '\u201C' or '\u201D' => '"',
+                '\u00B0' => 'o',
+                '\u00B7' => '.',
+                _ => ' '
+            };
         }
 
         private void DasherAdvanceRow()

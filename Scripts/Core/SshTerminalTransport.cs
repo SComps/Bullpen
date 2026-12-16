@@ -23,6 +23,21 @@ namespace BullPen.Core
 
         public bool IsConnected => _client != null && _client.IsConnected && _shell != null;
 
+        public static bool HasUnencryptedDefaultKey()
+        {
+            string sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
+            foreach (string name in new[] { "id_ed25519", "id_ecdsa", "id_rsa" })
+            {
+                string candidate = Path.Combine(sshDir, name);
+                if (File.Exists(candidate))
+                {
+                    try { using var _ = new PrivateKeyFile(candidate); return true; }
+                    catch { }
+                }
+            }
+            return false;
+        }
+
         public async Task ConnectAsync(
             string host,
             int port,
@@ -33,7 +48,8 @@ namespace BullPen.Core
             uint cols,
             uint rows,
             Action<byte[], int> onData,
-            Action<string> onDisconnected)
+            Action<string> onDisconnected,
+            bool keysOnly = false)
         {
             Disconnect();
 
@@ -75,7 +91,7 @@ namespace BullPen.Core
             }
 
             // 2. Password & Keyboard-Interactive (covers OpenSSH, PAM, OpenVMS TCPIP$SSH, FreeBSD, etc.)
-            if (!string.IsNullOrEmpty(password) || authMethods.Count == 0)
+            if (!keysOnly && (!string.IsNullOrEmpty(password) || authMethods.Count == 0))
             {
                 authMethods.Add(new PasswordAuthenticationMethod(username, password));
 
@@ -88,6 +104,9 @@ namespace BullPen.Core
                 };
                 authMethods.Add(kbdAuth);
             }
+
+            if (authMethods.Count == 0)
+                throw new SshAuthenticationException("No SSH authentication method available.");
 
             var connInfo = new ConnectionInfo(host, port, username, authMethods.ToArray())
             {

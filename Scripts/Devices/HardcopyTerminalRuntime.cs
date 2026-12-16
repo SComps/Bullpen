@@ -29,13 +29,22 @@ namespace BullPen.Devices
         public bool IsTapeReading { get; private set; }
         public bool TapeFastMode { get; set; } = false;
 
-        public bool IsConnected => (_tcp != null && _tcp.Connected) || (_ssh != null && _ssh.IsConnected);
+        public bool IsConnected => (_tcp != null && _tcp.Connected) || (_ssh != null && _ssh.IsConnected) || _sshPromptState != SshPromptState.None;
         public bool IsConnecting { get; private set; }
         public bool IsSshSession { get; private set; }
         public string SessionSshPassword { get; set; } = "";
         public string StatusText { get; private set; } = "Offline";
         public int BufferVersion => Volatile.Read(ref _bufferVersion);
         public int TapeVersion => Volatile.Read(ref _tapeVersion);
+
+        private enum SshPromptState { None, Username, Password, Authenticating }
+        private SshPromptState _sshPromptState = SshPromptState.None;
+        private readonly StringBuilder _sshPromptBuf = new StringBuilder(64);
+        private string _sshPendingHost = "";
+        private int _sshPendingPort = 22;
+        private string _sshPendingUser = "";
+        private string _sshPendingKeyPath = "";
+        private int _sshAuthAttempts;
 
         private readonly object _bufLock = new object();
         private readonly List<string> _lines = new List<string>();
@@ -130,36 +139,50 @@ namespace BullPen.Devices
                 _csiBuf.Clear();
                 if (rec.UseSsh)
                 {
-                    var ssh = new SshTerminalTransport();
-                    string ptyTerm = HasPaperTape ? "tty33" : "la120";
-                    uint rows = HasPaperTape ? 24u : 66u;
-                    await ssh.ConnectAsync(
-                        host,
-                        port,
-                        rec.SshUsername ?? "",
-                        SessionSshPassword ?? "",
-                        rec.SshKeyPath ?? "",
-                        ptyTerm,
-                        (uint)ColumnWidth,
-                        rows,
-                        onData: (buf, n) =>
+                    string user = (rec.SshUsername ?? "").Trim();
+                    string pass = SessionSshPassword ?? "";
+                    string keyPath = (rec.SshKeyPath ?? "").Trim();
+                    _sshPendingHost = host;
+                    _sshPendingPort = port;
+                    _sshPendingUser = user;
+                    _sshPendingKeyPath = keyPath;
+                    _sshAuthAttempts = 0;
+                    _sshPromptBuf.Clear();
+
+                    if (string.IsNullOrEmpty(user))
+                    {
+                        IsSshSession = true;
+                        LocalMode = false;
+                        _sshPromptState = SshPromptState.Username;
+                        StatusText = $"SSH login ({host}:{port})";
+                        PrintPromptText($"\r\nSSH: {host}:{port}\r\nlogin as: ");
+                        return true;
+                    }
+
+                    if (string.IsNullOrEmpty(pass) && string.IsNullOrEmpty(keyPath))
+                    {
+                        if (SshTerminalTransport.HasUnencryptedDefaultKey())
                         {
-                            for (int i = 0; i < n; i++)
+                            try
                             {
-                                PrintByte(buf[i]);
-                                if (HasPaperTape && TapePunchEnabled)
-                                    PunchTapeByte(buf[i]);
+                                await OpenSshTransportAsync(host, port, user, "", "", keysOnly: true);
+                                return true;
                             }
-                        },
-                        onDisconnected: reason =>
-                        {
-                            IsSshSession = false;
-                            StatusText = LocalMode ? "LOCAL (Offline)" : reason;
-                        });
-                    _ssh = ssh;
-                    IsSshSession = true;
-                    LocalMode = false;
-                    StatusText = $"Connected SSH ({rec.SshUsername}@{host}:{port})";
+                            catch (Renci.SshNet.Common.SshAuthenticationException)
+                            {
+                                // Key rejected -> fall through to interactive on-paper password prompt
+                            }
+                        }
+
+                        IsSshSession = true;
+                        LocalMode = false;
+                        _sshPromptState = SshPromptState.Password;
+                        StatusText = $"SSH password ({user}@{host}:{port})";
+                        PrintPromptText($"\r\n{user}@{host}'s password: ");
+                        return true;
+                    }
+
+                    await OpenSshTransportAsync(host, port, user, pass, keyPath, keysOnly: false);
                     return true;
                 }
 
@@ -193,10 +216,182 @@ namespace BullPen.Devices
             }
         }
 
+        private async Task OpenSshTransportAsync(string host, int port, string user, string pass, string keyPath, bool keysOnly)
+        {
+            var ssh = new SshTerminalTransport();
+            string ptyTerm = HasPaperTape ? "tty33" : "la120";
+            uint rows = HasPaperTape ? 24u : 66u;
+            await ssh.ConnectAsync(
+                host,
+                port,
+                user,
+                pass,
+                keyPath,
+                ptyTerm,
+                (uint)ColumnWidth,
+                rows,
+                onData: (buf, n) =>
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        PrintByte(buf[i]);
+                        if (HasPaperTape && TapePunchEnabled)
+                            PunchTapeByte(buf[i]);
+                    }
+                },
+                onDisconnected: reason =>
+                {
+                    IsSshSession = false;
+                    _sshPromptState = SshPromptState.None;
+                    StatusText = LocalMode ? "LOCAL (Offline)" : reason;
+                },
+                keysOnly: keysOnly);
+            _ssh = ssh;
+            _sshPromptState = SshPromptState.None;
+            IsSshSession = true;
+            LocalMode = false;
+            StatusText = $"Connected SSH ({user}@{host}:{port})";
+        }
+
+        private void PrintPromptText(string text)
+        {
+            foreach (char ch in text)
+                PrintByte((byte)(ch & 0x7F));
+        }
+
+        private void HandleSshPromptBytes(byte[] data)
+        {
+            if (_sshPromptState == SshPromptState.Authenticating)
+            {
+                foreach (byte b in data)
+                {
+                    if (b == 0x03)
+                    {
+                        PrintPromptText("^C\r\n");
+                        Disconnect();
+                        return;
+                    }
+                }
+                return;
+            }
+
+            foreach (byte b in data)
+            {
+                if (b == 0x03)
+                {
+                    PrintPromptText("^C\r\nDisconnected.\r\n");
+                    Disconnect();
+                    return;
+                }
+                if (b == 0x0D || b == 0x0A)
+                {
+                    string entered = _sshPromptBuf.ToString();
+                    _sshPromptBuf.Clear();
+                    PrintPromptText("\r\n");
+
+                    if (_sshPromptState == SshPromptState.Username)
+                    {
+                        _sshPendingUser = entered.Trim();
+                        if (string.IsNullOrEmpty(_sshPendingUser))
+                        {
+                            PrintPromptText("login as: ");
+                            return;
+                        }
+                        _ = TryKeyOrPromptPasswordAsync();
+                        return;
+                    }
+                    else if (_sshPromptState == SshPromptState.Password)
+                    {
+                        _sshPromptState = SshPromptState.Authenticating;
+                        _ = CompleteInteractiveSshAuthAsync(_sshPendingUser, entered, _sshPendingKeyPath);
+                        return;
+                    }
+                }
+                else if (b == 0x08 || b == 0x7F)
+                {
+                    if (_sshPromptBuf.Length > 0)
+                    {
+                        _sshPromptBuf.Length--;
+                        if (_sshPromptState == SshPromptState.Username)
+                            BackspaceErase();
+                    }
+                }
+                else if (b >= 0x20 && b <= 0x7E)
+                {
+                    if (_sshPromptBuf.Length < 128)
+                    {
+                        _sshPromptBuf.Append((char)b);
+                        if (_sshPromptState == SshPromptState.Username)
+                            PrintByte(b);
+                    }
+                }
+            }
+        }
+
+        private async Task TryKeyOrPromptPasswordAsync()
+        {
+            if (string.IsNullOrEmpty(_sshPendingKeyPath) && SshTerminalTransport.HasUnencryptedDefaultKey())
+            {
+                _sshPromptState = SshPromptState.Authenticating;
+                StatusText = $"SSH authenticating ({_sshPendingUser}@{_sshPendingHost}:{_sshPendingPort})...";
+                try
+                {
+                    await OpenSshTransportAsync(_sshPendingHost, _sshPendingPort, _sshPendingUser, "", "", keysOnly: true);
+                    return;
+                }
+                catch (Renci.SshNet.Common.SshAuthenticationException) { }
+                catch (Exception ex)
+                {
+                    PrintPromptText($"SSH error: {ex.Message}\r\n");
+                    StatusText = $"SSH failed ({_sshPendingHost}:{_sshPendingPort}): {ex.Message}";
+                    Disconnect();
+                    return;
+                }
+            }
+
+            if (_sshPromptState == SshPromptState.None) return;
+            _sshPromptState = SshPromptState.Password;
+            StatusText = $"SSH password ({_sshPendingUser}@{_sshPendingHost}:{_sshPendingPort})";
+            PrintPromptText($"{_sshPendingUser}@{_sshPendingHost}'s password: ");
+        }
+
+        private async Task CompleteInteractiveSshAuthAsync(string user, string pass, string keyPath)
+        {
+            StatusText = $"SSH authenticating ({user}@{_sshPendingHost}:{_sshPendingPort})...";
+            try
+            {
+                await OpenSshTransportAsync(_sshPendingHost, _sshPendingPort, user, pass, keyPath, keysOnly: false);
+            }
+            catch (Renci.SshNet.Common.SshAuthenticationException)
+            {
+                if (_sshPromptState == SshPromptState.None) return;
+                _sshAuthAttempts++;
+                if (_sshAuthAttempts >= 3)
+                {
+                    PrintPromptText("Access denied.\r\nToo many authentication failures.\r\n");
+                    StatusText = $"SSH authentication failed ({_sshPendingHost}:{_sshPendingPort})";
+                    Disconnect();
+                    return;
+                }
+                _sshPromptState = SshPromptState.Password;
+                StatusText = $"SSH password ({user}@{_sshPendingHost}:{_sshPendingPort})";
+                PrintPromptText($"Access denied\r\n{user}@{_sshPendingHost}'s password: ");
+            }
+            catch (Exception ex)
+            {
+                if (_sshPromptState == SshPromptState.None) return;
+                PrintPromptText($"SSH error: {ex.Message}\r\n");
+                StatusText = $"SSH failed ({_sshPendingHost}:{_sshPendingPort}): {ex.Message}";
+                Disconnect();
+            }
+        }
+
         public void Disconnect()
         {
             StopPaperTapeReader();
             IsSshSession = false;
+            _sshPromptState = SshPromptState.None;
+            _sshPromptBuf.Clear();
             try { _ssh?.Dispose(); } catch { }
             _ssh = null;
             try { _cts?.Cancel(); } catch { }
@@ -212,6 +407,11 @@ namespace BullPen.Devices
 
         public void TypeChar(char ch)
         {
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new[] { (byte)(ch & 0x7F) });
+                return;
+            }
             if (UppercaseOnly && ch >= 'a' && ch <= 'z')
                 ch = char.ToUpperInvariant(ch);
             byte b = (byte)(ch & 0x7F);
@@ -231,6 +431,11 @@ namespace BullPen.Devices
 
         public void SendEnter()
         {
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new byte[] { 0x0D });
+                return;
+            }
             if (LocalMode || !IsConnected)
             {
                 PrintByte((byte)'\r');
@@ -252,6 +457,11 @@ namespace BullPen.Devices
 
         public void SendControlByte(byte b)
         {
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new[] { b });
+                return;
+            }
             if (LocalMode || !IsConnected)
             {
                 PrintByte(b);
@@ -264,6 +474,11 @@ namespace BullPen.Devices
         public void SendBackspace()
         {
             byte b = BackspaceSendsBs ? (byte)0x08 : (byte)0x7F;
+            if (_sshPromptState != SshPromptState.None)
+            {
+                HandleSshPromptBytes(new[] { b });
+                return;
+            }
             if (LocalMode || !IsConnected)
             {
                 BackspaceErase();

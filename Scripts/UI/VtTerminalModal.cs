@@ -385,7 +385,7 @@ namespace BullPen.UI
 
             var sshNote = new Label
             {
-                Text = "Passwords are held in memory for this session only and are never saved to disk.",
+                Text = "Leave Username or Password blank to be prompted right on the terminal screen (passwords are never saved to disk).",
                 AutowrapMode = TextServer.AutowrapMode.Word
             };
             sshNote.AddThemeFontSizeOverride("font_size", 11);
