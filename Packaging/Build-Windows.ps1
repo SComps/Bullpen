@@ -128,11 +128,21 @@ if (Test-Path $icoSrc) {
     Copy-Item -Path $icoSrc -Destination (Join-Path $BuildDir "bullpen_icon.ico") -Force
 }
 
+# Bundle OpenGL 3 compatibility fallback launcher for older Intel/integrated GPUs
+$compatBat = @"
+@echo off
+cd /d "%~dp0"
+start "" "%~dp0BullPen.exe" --rendering-driver opengl3 %*
+"@
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "Run-BullPen-OpenGL.bat"), $compatBat, [System.Text.UTF8Encoding]::new($false))
+
 # Write launch README inside build folder
 $readmeTxt = @"
 BullPen Computer Room (v$Version) — Windows x64
 ================================================
-Run BullPen.exe to launch the 3D Computer Room Designer.
+Run BullPen.exe to launch the 3D Computer Room Designer (Direct3D 12 default).
+If your GPU has older graphics drivers, run Run-BullPen-OpenGL.bat to launch
+using the OpenGL 3 Compatibility renderer instead.
 
 Controls:
   Click 3D view : Look around (Esc releases mouse cursor)

@@ -4,7 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>BullPen</RootNamespace>
     <AssemblyName>BullPen</AssemblyName>
-    <Version>1.0.0.047</Version>
+    <Version>1.0.0.048</Version>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
